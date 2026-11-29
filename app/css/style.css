@@ -231,8 +231,9 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
   padding: 0;
   transition: transform 0.12s, box-shadow 0.12s, border-color 0.12s;
 }
-.mcolor:hover { transform: scale(1.12); }
+.mcolor:hover { background: var(--c); transform: scale(1.12); }
 .mcolor.active {
+  background: var(--c);
   border-color: #fff;
   box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.5);
 }
