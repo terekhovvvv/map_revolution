@@ -233,6 +233,7 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
 }
 .mcolor:hover { transform: scale(1.12); }
 .mcolor.active {
+  background: var(--c);
   border-color: #fff;
   box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.5);
 }
