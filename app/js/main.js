@@ -7,8 +7,8 @@
  * Режимы работы (App.mode):
  *   'pan'        — обзор (панорамирование ЛКМ/СКМ, зум колесом)
  *   'ruler'      — измерение расстояний ломаной
- *   'marker'     — установка условных знаков
- *   'dragMarker' — перетаскивание выбранного знака
+ *   'marker'     — установка условных знаков (знак можно сразу тянуть ЛКМ)
+ *   'eraser'     — ластик (удаление объектов кликом)
  * ═══════════════════════════════════════════════════════════════
  */
 
@@ -27,18 +27,16 @@ const App = {
   imageKey: 'demo',  // ключ текущей карты (встроенная / фолбэк-демо)
 
   mode: 'pan',
-  _returnMode: 'pan',          // куда вернуться после перетаскивания маркера
   mouse: { sx: 0, sy: 0, inside: false },
 
   selectedMarker: null,        // id маркера/фигуры, открытого в поповере
-  dragMarkerId: null,
+  dragObj: null,               // {id, lastGrid, moved} — объект, который тащим мышью
   markerType: 'point',
   markerColor: 'red',
   shapeType: null,             // 'line'|'rect'|'ellipse'|'triangle' или null (режим значков)
   symbolKey: null,             // ключ выбранного пользовательского знака (при markerType='custom')
   symbolSize: 500,             // размер нового своего знака, м (ширина на местности)
   drawingShape: null,          // {shape,X1,Y1,X2,Y2} — фигура в процессе протяжки
-  _lastDragGrid: null,         // последняя точка сетки при перетаскивании фигуры
 
   highlight: null,             // {kind:'square'|'point', X, Y, until} | {kind:'points', pts:[{X,Y}], until}
   showGrid: false              // поверх скана: расчётная сетка для визуальной проверки
@@ -405,10 +403,10 @@ function setMode(mode) {
   App.drawingShape = null; // незавершённая протяжка отменяется при смене режима
   $('btnPan').classList.toggle('active', mode === 'pan');
   $('btnRuler').classList.toggle('active', mode === 'ruler');
-  $('btnMarker').classList.toggle('active', mode === 'marker' || mode === 'dragMarker');
+  $('btnMarker').classList.toggle('active', mode === 'marker');
   $('btnEraser').classList.toggle('active', mode === 'eraser');
   App.canvas.classList.toggle('crosshair', ['ruler', 'marker', 'eraser'].includes(mode));
-  $('markerPanel').classList.toggle('hidden', !(mode === 'marker' || mode === 'dragMarker'));
+  $('markerPanel').classList.toggle('hidden', mode !== 'marker');
   updateRulerPanel();
   hideMarkerPop();
   requestRender();
@@ -456,14 +454,22 @@ function bindEvents() {
       drag = { startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false };
       cv.classList.add('dragging');
       cv.setPointerCapture(e.pointerId);
-    } else if (e.button === 0 && App.mode === 'marker' && App.shapeType && App.cal.isReady) {
-      // Начало протяжки фигуры — но не поверх существующего знака/фигуры
-      if (App.markers.hitTest(e.clientX, e.clientY)) return;
-      const img = App.vp.screenToImage(e.clientX, e.clientY);
-      if (img.x < 0 || img.y < 0 || img.x > App.imgW || img.y > App.imgH) return;
-      const g = App.cal.pixelToGrid(img.x, img.y);
-      App.drawingShape = { shape: App.shapeType, X1: g.X, Y1: g.Y, X2: g.X, Y2: g.Y };
-      cv.setPointerCapture(e.pointerId);
+    } else if (e.button === 0 && App.mode === 'marker' && App.cal.isReady) {
+      // Сначала — захват существующего знака/фигуры для перетаскивания:
+      // короткий клик (без сдвига) откроет карточку, сдвиг — переместит объект
+      const hit = App.markers.hitTest(e.clientX, e.clientY);
+      if (hit) {
+        App.dragObj = { id: hit.id, lastGrid: null, moved: false };
+        hideMarkerPop();
+        cv.setPointerCapture(e.pointerId);
+      } else if (App.shapeType) {
+        // Начало протяжки фигуры
+        const img = App.vp.screenToImage(e.clientX, e.clientY);
+        if (img.x < 0 || img.y < 0 || img.x > App.imgW || img.y > App.imgH) return;
+        const g = App.cal.pixelToGrid(img.x, img.y);
+        App.drawingShape = { shape: App.shapeType, X1: g.X, Y1: g.Y, X2: g.X, Y2: g.Y };
+        cv.setPointerCapture(e.pointerId);
+      }
     }
   });
 
@@ -481,22 +487,24 @@ function bindEvents() {
       const g = App.cal.pixelToGrid(img.x, img.y);
       App.drawingShape.X2 = g.X;
       App.drawingShape.Y2 = g.Y;
-    } else if (App.mode === 'dragMarker' && App.dragMarkerId !== null) {
-      // Перетаскивание знака/фигуры: экран → пиксели → сетка
-      const m = App.markers.byId(App.dragMarkerId);
+    } else if (App.dragObj) {
+      // Перетаскивание знака/фигуры зажатой ЛКМ: экран → пиксели → сетка
+      const m = App.markers.byId(App.dragObj.id);
       if (m) {
         const img = App.vp.screenToImage(e.clientX, e.clientY);
         const g = App.cal.pixelToGrid(img.x, img.y);
-        if (m.shape) {
-          // фигуру двигаем на дельту курсора (оба угла разом)
-          if (App._lastDragGrid) {
-            const dX = g.X - App._lastDragGrid.X, dY = g.Y - App._lastDragGrid.Y;
-            m.X1 += dX; m.Y1 += dY; m.X2 += dX; m.Y2 += dY;
+        if (App.dragObj.lastGrid) {
+          const dX = g.X - App.dragObj.lastGrid.X, dY = g.Y - App.dragObj.lastGrid.Y;
+          if (dX !== 0 || dY !== 0) {
+            if (m.shape) { // фигуру двигаем на дельту курсора (оба угла разом)
+              m.X1 += dX; m.Y1 += dY; m.X2 += dX; m.Y2 += dY;
+            } else {
+              m.X += dX; m.Y += dY;
+            }
+            App.dragObj.moved = true;
           }
-          App._lastDragGrid = g;
-        } else {
-          m.X = g.X; m.Y = g.Y;
         }
+        App.dragObj.lastGrid = g;
       }
     }
 
@@ -513,6 +521,18 @@ function bindEvents() {
       if (wasClick) handleClick(e);   // короткий клик без сдвига
       return;
     }
+    // Завершение перетаскивания знака/фигуры
+    if (App.dragObj) {
+      const d = App.dragObj;
+      App.dragObj = null;
+      if (!d.moved) {
+        // клик без сдвига — просто открываем карточку объекта
+        const m = App.markers.byId(d.id);
+        if (m) showMarkerPop(m);
+      }
+      requestRender();
+      return;
+    }
     // Завершение протяжки фигуры
     if (App.drawingShape) {
       const ds = App.drawingShape;
@@ -522,7 +542,7 @@ function bindEvents() {
         const [p1, p2] = App.markers.shapeScreenPts(ds);
         if (Math.hypot(p2.x - p1.x, p2.y - p1.y) >= 6) {
           App.markers.addShape(ds.shape, App.markerColor, ds.X1, ds.Y1, ds.X2, ds.Y2);
-          toast(`${SHAPE_NAMES[ds.shape]} добавлена`);
+          toast(`${SHAPE_NAMES[ds.shape]} ${ds.shape === 'line' ? 'добавлена' : 'добавлен'}`);
         }
       }
       requestRender();
@@ -564,7 +584,7 @@ function bindEvents() {
       hideSearchResults();
       if (App.drawingShape) { App.drawingShape = null; requestRender(); }
       else if (App.mode === 'ruler') finishRuler();
-      else if (App.mode === 'dragMarker') setMode(App._returnMode);
+      else if (App.dragObj) { App.dragObj = null; requestRender(); }
       else if (App.mode === 'eraser') setMode('pan');
       else hideMarkerPop();
     }
@@ -695,13 +715,6 @@ function handleClick(e) {
       requestRender();
       break;
     }
-
-    case 'dragMarker':
-      // Клик — «положить» знак на новое место
-      App.dragMarkerId = null;
-      setMode(App._returnMode);
-      toast('Знак перемещён');
-      break;
 
     case 'pan': {
       // В обзоре клик по знаку открывает его карточку
@@ -940,15 +953,6 @@ function bindMarkerUI() {
   });
 
   $('mpClose').addEventListener('click', hideMarkerPop);
-
-  $('mpDrag').addEventListener('click', () => {
-    App.dragMarkerId = App.selectedMarker;
-    App._lastDragGrid = null;
-    App._returnMode = 'marker';
-    hideMarkerPop();
-    setMode('dragMarker');
-    toast('Ведите курсор и кликните, чтобы поставить знак на новое место');
-  });
 
   $('btnClearMarkers').addEventListener('click', () => {
     const total = App.markers.markers.length + App.markers.shapes.length;

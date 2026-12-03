@@ -110,84 +110,77 @@ class Ruler {
    * @param {{X:number,Y:number}|null} hover — «резиновый» сегмент к курсору
    */
   render(ctx, hover) {
-    // Сначала — сохранённые замеры (приглушённым стилем, под активным)
-    for (const m of this.saved) this._renderSaved(ctx, m);
+    // Сначала — сохранённые замеры (под активным)
+    for (const m of this.saved) this._renderPolyline(ctx, m.points, null, true);
 
     if (this.points.length === 0) return;
+    this._renderPolyline(ctx, this.points, hover, true);
+  }
+
+  /**
+   * Общая отрисовка замера: чёрный пунктир с белой подложкой,
+   * подпись длины у каждого плеча; showTotal — итог у последней точки.
+   * @param {{X:number,Y:number}[]} gridPts — точки в координатах сетки
+   * @param {{X:number,Y:number}|null} hover — «резиновый» сегмент к курсору
+   * @param {boolean} showTotal — рисовать пилюлю с общей длиной
+   */
+  _renderPolyline(ctx, gridPts, hover, showTotal) {
     const toScreen = g => {
       const p = this.cal.gridToPixel(g.X, g.Y);
       return this.vp.imageToScreen(p.x, p.y);
     };
-    const pts = this.points.map(toScreen);
-    if (hover && !this.finished) pts.push(toScreen(hover));
+    const pts = gridPts.map(toScreen);
+    let fullGrid = gridPts;
+    if (hover && !this.finished) {
+      pts.push(toScreen(hover));
+      fullGrid = [...gridPts, hover];
+    }
 
-    // Линия: белая подложка + цветной пунктир поверх (читается на любом фоне)
+    // Линия: белая подложка + чёрный пунктир поверх (читается на любом фоне)
     ctx.lineJoin = 'round';
     ctx.beginPath();
     pts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
     ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 4; ctx.stroke();
     ctx.setLineDash([9, 6]);
-    ctx.strokeStyle = '#ffb020'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.strokeStyle = '#1a1a1a'; ctx.lineWidth = 2; ctx.stroke();
     ctx.setLineDash([]);
 
     // Вершины
     for (const p of pts) {
       ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffb020'; ctx.fill();
-      ctx.strokeStyle = '#222'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = '#1a1a1a'; ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
     }
 
     // Подписи длин сегментов у середин
     const mps = this.cal.metersPerSquare;
     ctx.font = '12px "Segoe UI", sans-serif';
-    ctx.textAlign = 'center';
-    const gridPts = hover && !this.finished ? [...this.points, hover] : this.points;
-    for (let i = 1; i < gridPts.length; i++) {
+    let total = 0;
+    for (let i = 1; i < fullGrid.length; i++) {
       const a = pts[i - 1], b = pts[i];
       const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-      const label = Ruler.fmtMeters(Ruler.segMeters(gridPts[i - 1], gridPts[i], mps));
+      const seg = Ruler.segMeters(fullGrid[i - 1], fullGrid[i], mps);
+      total += seg;
+      const label = Ruler.fmtMeters(seg);
       const w = ctx.measureText(label).width + 10;
       ctx.fillStyle = 'rgba(15,20,26,0.82)';
       ctx.beginPath(); ctx.roundRect(mx - w / 2, my - 19, w, 17, 4); ctx.fill();
-      ctx.fillStyle = '#ffd479';
+      ctx.fillStyle = '#fff';
+      ctx.textAlign = 'center';
       ctx.fillText(label, mx, my - 6);
     }
-  }
 
-  /**
-   * Сохранённый замер: приглушённая ломаная + мелкие вершины
-   * + итоговая длина у последней точки.
-   */
-  _renderSaved(ctx, m) {
-    const toScreen = g => {
-      const p = this.cal.gridToPixel(g.X, g.Y);
-      return this.vp.imageToScreen(p.x, p.y);
-    };
-    const pts = m.points.map(toScreen);
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    pts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
-    ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 3; ctx.stroke();
-    ctx.setLineDash([7, 5]);
-    ctx.strokeStyle = 'rgba(255,176,32,0.8)'; ctx.lineWidth = 1.6; ctx.stroke();
-    ctx.setLineDash([]);
-    for (const p of pts) {
-      ctx.beginPath(); ctx.arc(p.x, p.y, 2.6, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255,176,32,0.9)'; ctx.fill();
+    // Итоговая длина у последней точки
+    if (showTotal && pts.length >= 2) {
+      const last = pts[pts.length - 1];
+      const label = Ruler.fmtMeters(total);
+      ctx.textAlign = 'left';
+      const w = ctx.measureText(label).width + 10;
+      ctx.fillStyle = 'rgba(15,20,26,0.82)';
+      ctx.beginPath(); ctx.roundRect(last.x + 8, last.y - 24, w, 17, 4); ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.fillText(label, last.x + 13, last.y - 12);
     }
-    const mps = this.cal.metersPerSquare;
-    let total = 0;
-    for (let i = 1; i < m.points.length; i++)
-      total += Ruler.segMeters(m.points[i - 1], m.points[i], mps);
-    const last = pts[pts.length - 1];
-    const label = Ruler.fmtMeters(total);
-    ctx.font = '12px "Segoe UI", sans-serif';
-    ctx.textAlign = 'left';
-    const w = ctx.measureText(label).width + 10;
-    ctx.fillStyle = 'rgba(15,20,26,0.75)';
-    ctx.beginPath(); ctx.roundRect(last.x + 8, last.y - 24, w, 17, 4); ctx.fill();
-    ctx.fillStyle = '#ffd479';
-    ctx.fillText(label, last.x + 13, last.y - 12);
   }
 }
 
