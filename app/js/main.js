@@ -37,6 +37,7 @@ const App = {
   symbolKey: null,             // ключ выбранного пользовательского знака (при markerType='custom')
   symbolSize: 500,             // размер нового своего знака, м (ширина на местности)
   drawingShape: null,          // {shape,X1,Y1,X2,Y2} — фигура в процессе протяжки
+  _histArmed: { label: true, size: true }, // одна запись в истории на сеанс правки
 
   highlight: null,             // {kind:'square'|'point', X, Y, until} | {kind:'points', pts:[{X,Y}], until}
   showGrid: false              // поверх скана: расчётная сетка для визуальной проверки
@@ -396,6 +397,67 @@ function updateStatus() {
   $('stSquare').textContent = `Квадрат: ${fmtSquareSnail(g.X, g.Y)}`;
 }
 
+/* ─────────── История действий (отмена / повтор) ───────────
+   Снапшоты обстановки (знаки + фигуры + замеры линейки) в JSON.
+   Палитра своих знаков в снапшот не входит — она глобальная
+   и содержит тяжёлые dataUrl. В рамках сессии, до 50 шагов. */
+const History = {
+  undoStack: [], redoStack: [], cap: 50,
+
+  snapshot() {
+    return JSON.stringify({
+      markers: App.markers.toJSON(),
+      shapes: App.markers.toJSONShapes(),
+      measurements: App.ruler.toJSON(),
+      rulerPoints: App.ruler.points.map(p => ({ X: p.X, Y: p.Y })),
+      rulerFinished: App.ruler.finished
+    });
+  },
+
+  /** Вызвать ПЕРЕД изменением обстановки (или передать снапшот, снятый раньше). */
+  push(preSnapshot) {
+    this.undoStack.push(preSnapshot ?? this.snapshot());
+    if (this.undoStack.length > this.cap) this.undoStack.shift();
+    this.redoStack.length = 0;
+    this.updateButtons();
+  },
+
+  _restore(snap) {
+    const data = JSON.parse(snap);
+    App.markers.fromJSON(data.markers || []);
+    App.markers.shapes = [];
+    App.markers.fromJSONShapes(data.shapes || []);
+    App.ruler.points = (data.rulerPoints || [])
+      .filter(p => Number.isFinite(p.X) && Number.isFinite(p.Y))
+      .map(p => ({ X: p.X, Y: p.Y }));
+    App.ruler.finished = !!data.rulerFinished;
+    App.ruler.fromJSON(data.measurements || []);
+    hideMarkerPop();
+    updateRulerInfo(null);
+    updateRulerPanel();
+    requestRender();
+  },
+
+  undo() {
+    if (!this.undoStack.length) return;
+    this.redoStack.push(this.snapshot());
+    this._restore(this.undoStack.pop());
+    this.updateButtons();
+  },
+
+  redo() {
+    if (!this.redoStack.length) return;
+    this.undoStack.push(this.snapshot());
+    this._restore(this.redoStack.pop());
+    this.updateButtons();
+  },
+
+  updateButtons() {
+    $('btnUndo').disabled = !this.undoStack.length;
+    $('btnRedo').disabled = !this.redoStack.length;
+  }
+};
+
 /* ─────────── Режимы ─────────── */
 
 function setMode(mode) {
@@ -459,7 +521,7 @@ function bindEvents() {
       // короткий клик (без сдвига) откроет карточку, сдвиг — переместит объект
       const hit = App.markers.hitTest(e.clientX, e.clientY);
       if (hit) {
-        App.dragObj = { id: hit.id, lastGrid: null, moved: false };
+        App.dragObj = { id: hit.id, lastGrid: null, moved: false, pre: History.snapshot() };
         hideMarkerPop();
         cv.setPointerCapture(e.pointerId);
       } else if (App.shapeType) {
@@ -525,7 +587,8 @@ function bindEvents() {
     if (App.dragObj) {
       const d = App.dragObj;
       App.dragObj = null;
-      if (!d.moved) {
+      if (d.moved) History.push(d.pre); // перемещение — одна запись в истории
+      else {
         // клик без сдвига — просто открываем карточку объекта
         const m = App.markers.byId(d.id);
         if (m) showMarkerPop(m);
@@ -541,6 +604,7 @@ function bindEvents() {
         // отбрасываем случайные микродраги (< 6 экранных px)
         const [p1, p2] = App.markers.shapeScreenPts(ds);
         if (Math.hypot(p2.x - p1.x, p2.y - p1.y) >= 6) {
+          History.push();
           App.markers.addShape(ds.shape, App.markerColor, ds.X1, ds.Y1, ds.X2, ds.Y2);
           toast(`${SHAPE_NAMES[ds.shape]} ${ds.shape === 'line' ? 'добавлена' : 'добавлен'}`);
         }
@@ -580,6 +644,14 @@ function bindEvents() {
   });
 
   window.addEventListener('keydown', e => {
+    // Отмена / повтор (не перехватываем, когда фокус в поле ввода)
+    if ((e.ctrlKey || e.metaKey) && !e.altKey &&
+        !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
+      if (e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); History.undo(); return; }
+      if (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey)) {
+        e.preventDefault(); History.redo(); return;
+      }
+    }
     if (e.key === 'Escape') {
       hideSearchResults();
       if (App.drawingShape) { App.drawingShape = null; requestRender(); }
@@ -598,6 +670,7 @@ function bindEvents() {
 }
 
 function finishRuler() {
+  if (App.ruler.points.length > 0) History.push();
   App.ruler.finish();
   updateRulerInfo(null);
   updateRulerPanel();
@@ -636,6 +709,7 @@ function eraseAt(sx, sy) {
     const name = hit.shape ? SHAPE_NAMES[hit.shape]
       : hit.type === 'custom' ? (App.markers.symbolByKey(hit.symbol)?.name || 'Знак')
       : MARKER_TYPE_NAMES[hit.type];
+    History.push();
     App.markers.remove(hit.id);
     if (App.selectedMarker === hit.id) hideMarkerPop();
     toast(`Удалено: ${name} #${hit.id}`);
@@ -644,6 +718,7 @@ function eraseAt(sx, sy) {
   }
   const rh = rulerHit(sx, sy);
   if (rh) {
+    History.push();
     if (rh.kind === 'active') App.ruler.clear();
     else App.ruler.removeSaved(rh.id);
     updateRulerInfo(null);
@@ -682,6 +757,7 @@ function handleClick(e) {
       if (!cal.isReady) { toast('Сетка не привязана'); return; }
       if (!onImage) return;
       const g = cal.pixelToGrid(img.x, img.y);
+      History.push();
       App.ruler.addPoint(g.X, g.Y);
       updateRulerInfo(null);
       updateRulerPanel();
@@ -705,6 +781,7 @@ function handleClick(e) {
       if (App.markerType !== 'text' && !cal.insideGrid(g.X, g.Y)) {
         toast('Точка вне привязанной сетки'); return;
       }
+      History.push();
       const m = App.markers.add(App.markerType, App.markerColor, g.X, g.Y);
       if (App.markerType === 'custom') {
         // пользовательский знак: символ из палитры + размер в квадратах сетки
@@ -799,6 +876,8 @@ function buildSymbolPalette() {
 
 function showMarkerPop(m) {
   App.selectedMarker = m.id;
+  App._histArmed.label = true; // следующая правка подписи/размера — новая запись в истории
+  App._histArmed.size = true;
   // позиция поповера: у значка или у центра рамки фигуры
   let s;
   if (m.shape) {
@@ -931,10 +1010,12 @@ function bindMarkerUI() {
     $('symbolSizeVal').textContent = App.symbolSize + ' м';
   });
 
-  // Ползунок размера в поповере — меняет выбранный знак или текстовую метку
+  // Ползунок размера в поповере — меняет выбранный знак или текстовую метку.
+  // В историю попадает одна запись на весь жест (первая смена значения).
   $('mpSize').addEventListener('input', () => {
     const m = App.markers.byId(App.selectedMarker);
     if (m && (m.type === 'custom' || m.type === 'text')) {
+      if (App._histArmed.size) { History.push(); App._histArmed.size = false; }
       m.size = +$('mpSize').value / App.cal.metersPerSquare;
       $('mpSizeVal').textContent = $('mpSize').value + ' м';
       requestRender();
@@ -948,18 +1029,28 @@ function bindMarkerUI() {
       App.markerColor = btn.dataset.color;
     }));
 
+  // Правка подписи: в историю — одна запись на сеанс редактирования
   $('mpLabel').addEventListener('input', () => {
     const m = App.markers.byId(App.selectedMarker);
-    if (m) { m.label = $('mpLabel').value; requestRender(); }
+    if (m) {
+      if (App._histArmed.label) { History.push(); App._histArmed.label = false; }
+      m.label = $('mpLabel').value;
+      requestRender();
+    }
   });
 
   // Чёрная обводка текстовой метки (по умолчанию включена)
   $('mpOutline').addEventListener('change', () => {
     const m = App.markers.byId(App.selectedMarker);
-    if (m && m.type === 'text') { m.outline = $('mpOutline').checked; requestRender(); }
+    if (m && m.type === 'text') {
+      History.push();
+      m.outline = $('mpOutline').checked;
+      requestRender();
+    }
   });
 
   $('mpDelete').addEventListener('click', () => {
+    History.push();
     App.markers.remove(App.selectedMarker);
     hideMarkerPop();
     requestRender();
@@ -971,6 +1062,7 @@ function bindMarkerUI() {
     const total = App.markers.markers.length + App.markers.shapes.length;
     if (total === 0) return;
     if (confirm(`Удалить все знаки и фигуры (${total} шт.)?`)) {
+      History.push();
       App.markers.clear();
       hideMarkerPop();
       requestRender();
@@ -1008,6 +1100,7 @@ function bindMarkerUI() {
       const data = JSON.parse(await file.text());
       const arr = Array.isArray(data) ? data : data.markers;
       if (!Array.isArray(arr)) throw new Error('в файле нет массива markers');
+      History.push();
       App.markers.clear();
       App.ruler.clear();
       App.ruler.clearSaved();
@@ -1446,6 +1539,9 @@ function init() {
   });
   $('btnEraser').addEventListener('click', () =>
     setMode(App.mode === 'eraser' ? 'pan' : 'eraser'));
+  $('btnUndo').addEventListener('click', () => History.undo());
+  $('btnRedo').addEventListener('click', () => History.redo());
+
   $('btnFit').addEventListener('click', () => { App.vp.fit(App.imgW, App.imgH); requestRender(); });
   $('btnGrid').addEventListener('click', () => {
     App.showGrid = !App.showGrid;
@@ -1454,6 +1550,7 @@ function init() {
   });
   $('btnRulerClear').addEventListener('click', () => {
     const n = App.ruler.saved.length;
+    if (n > 0 || App.ruler.points.length > 0) History.push();
     App.ruler.clear();
     App.ruler.clearSaved();
     updateRulerInfo(null);

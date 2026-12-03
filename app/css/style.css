@@ -100,6 +100,7 @@ button {
 }
 button:hover { background: rgba(196, 186, 130, 0.2); border-color: rgba(196, 186, 130, 0.5); }
 button:active { transform: scale(0.97); }
+button:disabled { opacity: 0.35; cursor: default; pointer-events: none; }
 button.active {
   background: var(--olive);
   border-color: var(--olive-bright);
