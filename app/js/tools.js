@@ -318,10 +318,12 @@ class MarkerStore {
       const m = this.markers[i];
       const p = this.screenPos(m);
       if (m.type === 'text' && m.label) {
-        // текстовая метка: попадание по рамке текста
+        // текстовая метка: попадание по рамке текста (с учётом строк)
         const fontPx = Math.max((m.size || 0.3) * this.cal.pixelsPerSquare() * this.vp.scale, 6);
-        const w = m.label.length * fontPx * 0.6;
-        if (Math.abs(sx - p.x) <= w / 2 + 6 && Math.abs(sy - p.y) <= fontPx / 2 + 6) return m;
+        const lines = MarkerStore._lines(m.label);
+        const w = Math.max(...lines.map(ln => ln.length)) * fontPx * 0.6;
+        const h = lines.length * fontPx * 1.2;
+        if (Math.abs(sx - p.x) <= w / 2 + 6 && Math.abs(sy - p.y) <= h / 2 + 6) return m;
         continue;
       }
       const r = m.type === 'custom' ? Math.max(14, this.customScreenSize(m) / 2) : 14;
@@ -364,6 +366,8 @@ class MarkerStore {
         };
         // у текстовой метки хранится размер (высота шрифта в квадратах сетки)
         if (rec.type === 'text' && Number.isFinite(m.size) && m.size > 0) rec.size = m.size;
+        // и признак отключённой чёрной обводки
+        if (rec.type === 'text' && m.outline === false) rec.outline = false;
         this.markers.push(rec);
       }
       this._nextId = Math.max(this._nextId, id + 1);
@@ -403,16 +407,9 @@ class MarkerStore {
       const c = MARKER_COLORS[s.color] || '#e5484d';
       MarkerStore.drawShape(ctx, s.shape, p1, p2, c, { selected: s.id === selectedId });
 
-      // Подпись под фигурой
+      // Подпись под фигурой (многострочная — переносы по Enter)
       if (s.label) {
-        const cx = (minx + maxx) / 2;
-        ctx.font = '12px "Segoe UI", sans-serif';
-        ctx.textAlign = 'center';
-        const w = ctx.measureText(s.label).width + 8;
-        ctx.fillStyle = 'rgba(15,20,26,0.78)';
-        ctx.beginPath(); ctx.roundRect(cx - w / 2, maxy + 10, w, 17, 4); ctx.fill();
-        ctx.fillStyle = '#eaf1f8';
-        ctx.fillText(s.label, cx, maxy + 23);
+        MarkerStore._drawLabelPill(ctx, s.label, (minx + maxx) / 2, maxy + 10);
       }
     }
 
@@ -423,7 +420,9 @@ class MarkerStore {
       const fontPx = isText
         ? Math.max((m.size || 0.3) * this.cal.pixelsPerSquare() * this.vp.scale, 6) : 0;
       const pad = isCustom ? this.customScreenSize(m)
-        : isText ? Math.max(m.label.length * fontPx * 0.6, fontPx)
+        : isText ? Math.max(
+            Math.max(...MarkerStore._lines(m.label).map(ln => ln.length)) * fontPx * 0.6,
+            MarkerStore._lines(m.label).length * fontPx * 1.2, fontPx)
         : 60;
       if (p.x < -pad || p.y < -pad || p.x > this.vp.w + pad || p.y > this.vp.h + pad) continue;
       let labelDy = 15; // отступ подписи от центра знака
@@ -447,19 +446,29 @@ class MarkerStore {
         selR = wS / 2 + 6;
       } else if (isText) {
         // Текстовая метка (как в draw.io): на карте — сам текст,
-        // размер в квадратах сетки → масштабируется вместе с картой
+        // размер в квадратах сетки → масштабируется вместе с картой.
+        // Многострочный текст: перенос строки только по Enter.
         const c = MARKER_COLORS[m.color] || '#e5484d';
+        const lines = MarkerStore._lines(m.label);
+        const lineH = fontPx * 1.2;
         ctx.font = `bold ${fontPx}px "Segoe UI", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.lineJoin = 'round';
-        ctx.lineWidth = Math.max(fontPx / 7, 2);
-        ctx.strokeStyle = 'rgba(15,20,26,0.85)'; // тёмная обводка — читается на светлой карте
-        ctx.strokeText(m.label, p.x, p.y);
-        ctx.fillStyle = c;
-        ctx.fillText(m.label, p.x, p.y);
+        let maxW = fontPx;
+        for (const ln of lines) maxW = Math.max(maxW, ctx.measureText(ln).width);
+        lines.forEach((ln, i) => {
+          const ly = p.y + (i - (lines.length - 1) / 2) * lineH;
+          if (m.outline !== false) { // чёрную обводку можно отключить в карточке
+            ctx.lineWidth = Math.max(fontPx / 7, 2);
+            ctx.strokeStyle = 'rgba(15,20,26,0.85)';
+            ctx.strokeText(ln, p.x, ly);
+          }
+          ctx.fillStyle = c;
+          ctx.fillText(ln, p.x, ly);
+        });
         ctx.textBaseline = 'alphabetic';
-        selR = Math.max(ctx.measureText(m.label).width, fontPx) / 2 + 6;
+        selR = Math.max(maxW, lines.length * lineH) / 2 + 6;
       } else {
         const c = MARKER_COLORS[m.color] || '#e5484d';
         ctx.save();
@@ -470,13 +479,7 @@ class MarkerStore {
 
       // Подпись под значком (у текстовой метки подпись = сам текст)
       if (m.label && !isText) {
-        ctx.font = '12px "Segoe UI", sans-serif';
-        ctx.textAlign = 'center';
-        const w = ctx.measureText(m.label).width + 8;
-        ctx.fillStyle = 'rgba(15,20,26,0.78)';
-        ctx.beginPath(); ctx.roundRect(p.x - w / 2, p.y + labelDy, w, 17, 4); ctx.fill();
-        ctx.fillStyle = '#eaf1f8';
-        ctx.fillText(m.label, p.x, p.y + labelDy + 13);
+        MarkerStore._drawLabelPill(ctx, m.label, p.x, p.y + labelDy);
       }
 
       // Рамка выбранного знака
@@ -487,6 +490,29 @@ class MarkerStore {
         ctx.setLineDash([]);
       }
     }
+  }
+
+  /** Строки многострочного текста (переносы только по Enter). */
+  static _lines(text) {
+    return String(text).split('\n');
+  }
+
+  /**
+   * Пилюля-подпись с тёмным фоном; многострочная — строки друг под другом.
+   * (cx, top) — центр по X и верх пилюли в экранных координатах.
+   */
+  static _drawLabelPill(ctx, text, cx, top) {
+    const lines = MarkerStore._lines(text);
+    ctx.font = '12px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    let w = 0;
+    for (const ln of lines) w = Math.max(w, ctx.measureText(ln).width);
+    w += 8;
+    const h = 17 * lines.length;
+    ctx.fillStyle = 'rgba(15,20,26,0.78)';
+    ctx.beginPath(); ctx.roundRect(cx - w / 2, top, w, h, 4); ctx.fill();
+    ctx.fillStyle = '#eaf1f8';
+    lines.forEach((ln, i) => ctx.fillText(ln, cx, top + 13 + i * 17));
   }
 
   /**

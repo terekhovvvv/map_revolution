@@ -146,8 +146,15 @@ class Calibration {
 
   /** Сетка (X, Y) → пиксели изображения (меш, если задан, иначе аффинная). */
   gridToPixel(X, Y) {
-    if (this.mesh) return this._gridToPixelMesh(X, Y);
+    if (this.mesh && this._insideMesh(X, Y)) return this._gridToPixelMesh(X, Y);
     return this._gridToPixelAffine(X, Y);
+  }
+
+  /** Точка сетки внутри области, покрытой мешем узлов. */
+  _insideMesh(X, Y) {
+    const m = this.mesh;
+    return X >= this.meshX0 && X <= this.meshX0 + m.nodeX.length - 1 &&
+           Y >= this.meshY0 && Y <= this.meshY0 + m.nodeX[0].length - 1;
   }
 
   /** Аффинное преобразование сетка → пиксели. */
@@ -160,6 +167,8 @@ class Calibration {
   pixelToGrid(px, py) {
     if (!this.mesh) return this._pixelToGridAffine(px, py);
     let g = this._pixelToGridAffine(px, py);
+    // вне области меша работает чистая аффинная привязка (экстраполяция)
+    if (!this._insideMesh(g.X, g.Y)) return g;
     for (let k = 0; k < 6; k++) {
       const c = this._gridToPixelMesh(g.X, g.Y);
       const ex = px - c.x, ey = py - c.y;

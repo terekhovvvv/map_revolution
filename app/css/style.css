@@ -337,6 +337,22 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
 .popover label { display: flex; justify-content: space-between; width: 100%; gap: 8px; align-items: center; }
 .popover input[type="number"] { width: 100px; }
 .popover input[type="text"] { width: 100%; margin: 7px 0; }
+.popover textarea {
+  width: 100%; margin: 7px 0; resize: vertical;
+  min-height: 44px; max-height: 160px;
+  font: inherit; line-height: 1.35;
+  background: rgba(255,255,255,0.06); color: var(--ink);
+  border: 1px solid rgba(255,255,255,0.14); border-radius: 6px;
+  padding: 6px 8px; box-sizing: border-box;
+}
+.popover textarea:focus { outline: 1px solid var(--gold-soft); }
+.popover .check-row {
+  display: flex; justify-content: flex-start !important;
+  gap: 8px; align-items: center;
+  margin: 2px 0 7px; font-size: 13px; color: var(--dim);
+  cursor: pointer; user-select: none;
+}
+.popover .check-row input { accent-color: var(--gold-soft); }
 .popover .buttons { justify-content: flex-end; flex-wrap: wrap; }
 #mpCoords { margin-bottom: 5px; font-variant-numeric: tabular-nums; }
 

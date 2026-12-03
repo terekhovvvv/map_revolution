@@ -106,7 +106,11 @@
     <input type="range" id="mpSize" min="100" max="2000" step="50">
     <b id="mpSizeVal"></b>
   </div>
-  <input id="mpLabel" type="text" placeholder="Подпись / комментарий…">
+  <textarea id="mpLabel" rows="3" placeholder="Подпись / комментарий… (Enter — новая строка)"></textarea>
+  <label id="mpOutlineRow" class="check-row hidden">
+    <input type="checkbox" id="mpOutline" checked>
+    <span>Чёрная обводка текста</span>
+  </label>
   <div class="row buttons">
     <button id="mpDelete" class="danger">Удалить</button>
     <button id="mpClose">Закрыть</button>

@@ -701,7 +701,10 @@ function handleClick(e) {
       if (App.markerType === 'custom' && !App.symbolKey) return; // знак удалён из палитры
       if (!onImage) return;
       const g = cal.pixelToGrid(img.x, img.y);
-      if (!cal.insideGrid(g.X, g.Y)) { toast('Точка вне привязанной сетки'); return; }
+      // текстовые метки разрешается размещать и за пределами координатной сетки
+      if (App.markerType !== 'text' && !cal.insideGrid(g.X, g.Y)) {
+        toast('Точка вне привязанной сетки'); return;
+      }
       const m = App.markers.add(App.markerType, App.markerColor, g.X, g.Y);
       if (App.markerType === 'custom') {
         // пользовательский знак: символ из палитры + размер в квадратах сетки
@@ -845,12 +848,16 @@ function showMarkerPop(m) {
     $('mpSizeVal').textContent = Math.round(m.size * mps) + ' м';
   }
   $('mpLabel').value = m.label;
+  // Чекбокс чёрной обводки — только для текстовых меток
+  $('mpOutlineRow').classList.toggle('hidden', m.type !== 'text');
+  if (m.type === 'text') $('mpOutline').checked = m.outline !== false;
   requestRender();
 }
 
 function hideMarkerPop() {
   $('markerPop').classList.add('hidden');
   $('mpSizeRow').classList.add('hidden');
+  $('mpOutlineRow').classList.add('hidden');
   if (App.selectedMarker !== null) {
     App.selectedMarker = null;
     requestRender();
@@ -944,6 +951,12 @@ function bindMarkerUI() {
   $('mpLabel').addEventListener('input', () => {
     const m = App.markers.byId(App.selectedMarker);
     if (m) { m.label = $('mpLabel').value; requestRender(); }
+  });
+
+  // Чёрная обводка текстовой метки (по умолчанию включена)
+  $('mpOutline').addEventListener('change', () => {
+    const m = App.markers.byId(App.selectedMarker);
+    if (m && m.type === 'text') { m.outline = $('mpOutline').checked; requestRender(); }
   });
 
   $('mpDelete').addEventListener('click', () => {
