@@ -37,6 +37,7 @@ const App = {
   symbolKey: null,             // ключ выбранного пользовательского знака (при markerType='custom')
   symbolSize: 500,             // размер нового своего знака, м (ширина на местности)
   drawingShape: null,          // {shape,X1,Y1,X2,Y2} — фигура в процессе протяжки
+  rotating: null,              // {id,cx,cy,startAngle,objRot,pre,moved} — жест вращения
   _histArmed: { label: true, size: true }, // одна запись в истории на сеанс правки
 
   highlight: null,             // {kind:'square'|'point', X, Y, until} | {kind:'points', pts:[{X,Y}], until}
@@ -66,6 +67,11 @@ function fmtCoord(v, mps) {
   let m = Math.round((v - km) * mps);
   if (m >= mps) { km += 1; m -= mps; }          // округление на границе квадрата
   return `${pad2(km)} ${String(m).padStart(3, '0')}`;
+}
+
+/** Угол поворота в градусах 0..359 для отображения. */
+function fmtAngle(rot) {
+  return ((Math.round(rot * 180 / Math.PI) % 360) + 360) % 360 + '°';
 }
 
 /** Номер квадрата: (35.45, 14.2) → "35-14". */
@@ -526,6 +532,20 @@ function bindEvents() {
       cv.classList.add('dragging');
       cv.setPointerCapture(e.pointerId);
     } else if (e.button === 0 && App.mode === 'marker' && App.cal.isReady) {
+      // Ручка вращения выбранного объекта — приоритет над остальным
+      if (App.selectedMarker !== null) {
+        const sel = App.markers.byId(App.selectedMarker);
+        const h = sel && App.markers.rotationHandle(sel);
+        if (h && Math.hypot(e.clientX - h.x, e.clientY - h.y) <= 9) {
+          App.rotating = {
+            id: sel.id, cx: h.cx, cy: h.cy,
+            startAngle: Math.atan2(e.clientY - h.cy, e.clientX - h.cx),
+            objRot: sel.rot || 0, pre: History.snapshot(), moved: false
+          };
+          cv.setPointerCapture(e.pointerId);
+          return;
+        }
+      }
       // Сначала — захват существующего знака/фигуры для перетаскивания:
       // короткий клик (без сдвига) откроет карточку, сдвиг — переместит объект
       const hit = App.markers.hitTest(e.clientX, e.clientY);
@@ -549,7 +569,7 @@ function bindEvents() {
     }
   });
 
-  cv.addEventListener('mousemove', e => {
+  const onMouseMove = e => {
     App.mouse = { sx: e.clientX, sy: e.clientY, inside: true };
 
     if (drag) {
@@ -572,6 +592,17 @@ function bindEvents() {
       } else {
         App.drawingShape.X2 = g.X;
         App.drawingShape.Y2 = g.Y;
+      }
+    } else if (App.rotating) {
+      // Вращение объекта за ручку: угол курсора относительно центра
+      const r = App.rotating;
+      const m = App.markers.byId(r.id);
+      if (m) {
+        const a = Math.atan2(e.clientY - r.cy, e.clientX - r.cx);
+        m.rot = r.objRot + (a - r.startAngle);
+        r.moved = true;
+        if (App.selectedMarker === r.id)
+          $('mpRotVal').textContent = fmtAngle(m.rot);
       }
     } else if (App.dragObj) {
       // Перетаскивание знака/фигуры зажатой ЛКМ: экран → пиксели → сетка
@@ -599,14 +630,29 @@ function bindEvents() {
     updateStatus();
     if (App.mode === 'ruler') updateRulerInfo(rulerHoverGrid());
     requestRender();
+  };
+  cv.addEventListener('mousemove', onMouseMove);
+  // во время активного жеста события принимаем и вне канвы:
+  // курсор может оказаться над панелями (поповер, тулбар)
+  window.addEventListener('mousemove', e => {
+    if (e.target === cv) return; // над канвой уже обработано
+    if (drag || App.dragObj || App.drawingShape || App.rotating) onMouseMove(e);
   });
 
-  cv.addEventListener('mouseup', e => {
+  const onMouseUp = e => {
     if (drag) {
       cv.classList.remove('dragging');
       const wasClick = !drag.moved && e.button === 0;
       drag = null;
       if (wasClick) handleClick(e);   // короткий клик без сдвига
+      return;
+    }
+    // Завершение вращения за ручку
+    if (App.rotating) {
+      const r = App.rotating;
+      App.rotating = null;
+      if (r.moved) History.push(r.pre); // вращение — одна запись в истории
+      requestRender();
       return;
     }
     // Завершение перетаскивания знака/фигуры
@@ -649,6 +695,11 @@ function bindEvents() {
       return;
     }
     if (e.button === 0 && App.mode !== 'pan') handleClick(e);
+  };
+  cv.addEventListener('mouseup', onMouseUp);
+  window.addEventListener('mouseup', e => {
+    if (e.target === cv) return;
+    if (drag || App.dragObj || App.drawingShape || App.rotating) onMouseUp(e);
   });
 
   cv.addEventListener('mouseleave', () => {
@@ -690,7 +741,14 @@ function bindEvents() {
     }
     if (e.key === 'Escape') {
       hideSearchResults();
-      if (App.drawingShape) { App.drawingShape = null; requestRender(); }
+      if (App.rotating) {
+        // отмена вращения — вернуть исходный угол
+        const m = App.markers.byId(App.rotating.id);
+        if (m) m.rot = App.rotating.objRot;
+        App.rotating = null;
+        requestRender();
+      }
+      else if (App.drawingShape) { App.drawingShape = null; requestRender(); }
       else if (App.mode === 'ruler') finishRuler();
       else if (App.dragObj) { App.dragObj = null; requestRender(); }
       else if (App.mode === 'eraser') setMode('pan');
@@ -977,6 +1035,9 @@ function showMarkerPop(m) {
   // Чекбокс чёрной обводки — только для текстовых меток
   $('mpOutlineRow').classList.toggle('hidden', m.type !== 'text');
   if (m.type === 'text') $('mpOutline').checked = m.outline !== false;
+  // Строка поворота — для всех объектов, кроме текстовых меток
+  $('mpRotRow').classList.toggle('hidden', !m.shape && m.type === 'text');
+  $('mpRotVal').textContent = fmtAngle(m.rot || 0);
   requestRender();
 }
 
@@ -984,6 +1045,7 @@ function hideMarkerPop() {
   $('markerPop').classList.add('hidden');
   $('mpSizeRow').classList.add('hidden');
   $('mpOutlineRow').classList.add('hidden');
+  $('mpRotRow').classList.add('hidden');
   if (App.selectedMarker !== null) {
     App.selectedMarker = null;
     requestRender();
@@ -1092,6 +1154,17 @@ function bindMarkerUI() {
     if (m && m.type === 'text') {
       History.push();
       m.outline = $('mpOutline').checked;
+      requestRender();
+    }
+  });
+
+  // Сброс поворота объекта до 0°
+  $('mpRotReset').addEventListener('click', () => {
+    const m = App.markers.byId(App.selectedMarker);
+    if (m && m.rot) {
+      History.push();
+      m.rot = 0;
+      $('mpRotVal').textContent = '0°';
       requestRender();
     }
   });

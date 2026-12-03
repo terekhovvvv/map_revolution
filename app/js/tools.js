@@ -343,29 +343,42 @@ class MarkerStore {
     for (let i = this.markers.length - 1; i >= 0; i--) {
       const m = this.markers[i];
       const p = this.screenPos(m);
+      // курсор в систему знака: обратный поворот вокруг его центра
+      let hx = sx, hy = sy;
+      if (m.rot) {
+        const q = MarkerStore._rotPt(sx, sy, p.x, p.y, -m.rot);
+        hx = q.x; hy = q.y;
+      }
       if (m.type === 'text' && m.label) {
         // текстовая метка: попадание по рамке текста (с учётом строк)
         const fontPx = Math.max((m.size || 0.3) * this.cal.pixelsPerSquare() * this.vp.scale, 6);
         const lines = MarkerStore._lines(m.label);
         const w = Math.max(...lines.map(ln => ln.length)) * fontPx * 0.6;
         const h = lines.length * fontPx * 1.2;
-        if (Math.abs(sx - p.x) <= w / 2 + 6 && Math.abs(sy - p.y) <= h / 2 + 6) return m;
+        if (Math.abs(hx - p.x) <= w / 2 + 6 && Math.abs(hy - p.y) <= h / 2 + 6) return m;
         continue;
       }
       const r = m.type === 'custom' ? Math.max(14, this.customScreenSize(m) / 2) : 14;
-      if (Math.hypot(p.x - sx, p.y - sy) <= r) return m;
+      if (Math.hypot(p.x - hx, p.y - hy) <= r) return m;
     }
     for (let i = this.shapes.length - 1; i >= 0; i--) {
       const s = this.shapes[i];
+      // курсор в систему фигуры: обратный поворот вокруг центра рамки
+      let hx = sx, hy = sy;
+      if (s.rot) {
+        const c = this.rotCenter(s);
+        const q = MarkerStore._rotPt(sx, sy, c.x, c.y, -s.rot);
+        hx = q.x; hy = q.y;
+      }
       if (s.shape === 'pencil') {
         // ломаная: попадание по любому сегменту (допуск 8 px)
         const pts = this.pencilScreenPts(s);
         for (let k = 1; k < pts.length; k++)
-          if (MarkerStore._segDist(pts[k - 1], pts[k], sx, sy) <= 8) return s;
+          if (MarkerStore._segDist(pts[k - 1], pts[k], hx, hy) <= 8) return s;
         continue;
       }
       const [p1, p2] = this.shapeScreenPts(s);
-      if (MarkerStore._hitShape(s.shape, p1, p2, sx, sy))
+      if (MarkerStore._hitShape(s.shape, p1, p2, hx, hy))
         return s;
     }
     return null;
@@ -384,12 +397,14 @@ class MarkerStore {
       if (m.type === 'custom') {
         // пользовательский знак: нужен символ из палитры (грузится до маркеров)
         if (!this.symbolByKey(m.symbol)) continue;
-        this.markers.push({
+        const crec = {
           id, type: 'custom', symbol: m.symbol, color: '',
           X: m.X, Y: m.Y,
           size: Number.isFinite(m.size) && m.size > 0 ? m.size : 0.5,
           label: typeof m.label === 'string' ? m.label : ''
-        });
+        };
+        if (Number.isFinite(m.rot)) crec.rot = m.rot;
+        this.markers.push(crec);
       } else {
         const rec = {
           id,
@@ -402,6 +417,8 @@ class MarkerStore {
         if (rec.type === 'text' && Number.isFinite(m.size) && m.size > 0) rec.size = m.size;
         // и признак отключённой чёрной обводки
         if (rec.type === 'text' && m.outline === false) rec.outline = false;
+        // угол поворота знака (рад)
+        if (Number.isFinite(m.rot)) rec.rot = m.rot;
         this.markers.push(rec);
       }
       this._nextId = Math.max(this._nextId, id + 1);
@@ -422,23 +439,27 @@ class MarkerStore {
           .map(p => ({ X: p.X, Y: p.Y }));
         if (pts.length < 2) continue;
         const pid = Number.isFinite(s.id) ? s.id : this._nextId;
-        this.shapes.push({
+        const prec = {
           id: pid, shape: 'pencil',
           color: MARKER_COLORS[s.color] ? s.color : 'red',
           pts, label: typeof s.label === 'string' ? s.label : ''
-        });
+        };
+        if (Number.isFinite(s.rot)) prec.rot = s.rot;
+        this.shapes.push(prec);
         this._nextId = Math.max(this._nextId, pid + 1);
         continue;
       }
       if (![s.X1, s.Y1, s.X2, s.Y2].every(Number.isFinite)) continue;
       const id = Number.isFinite(s.id) ? s.id : this._nextId;
-      this.shapes.push({
+      const srec = {
         id,
         shape: s.shape,
         color: MARKER_COLORS[s.color] ? s.color : 'red',
         X1: s.X1, Y1: s.Y1, X2: s.X2, Y2: s.Y2,
         label: typeof s.label === 'string' ? s.label : ''
-      });
+      };
+      if (Number.isFinite(s.rot)) srec.rot = s.rot;
+      this.shapes.push(srec);
       this._nextId = Math.max(this._nextId, id + 1);
     }
   }
@@ -455,11 +476,17 @@ class MarkerStore {
       const miny = Math.min(p1.y, p2.y), maxy = Math.max(p1.y, p2.y);
       if (maxx < -60 || minx > this.vp.w + 60 || maxy < -60 || miny > this.vp.h + 60) continue;
       const c = MARKER_COLORS[s.color] || '#e5484d';
+      ctx.save();
+      if (s.rot) { // поворот вокруг центра рамки (экранные координаты)
+        const rcx = (minx + maxx) / 2, rcy = (miny + maxy) / 2;
+        ctx.translate(rcx, rcy); ctx.rotate(s.rot); ctx.translate(-rcx, -rcy);
+      }
       if (s.shape === 'pencil')
         MarkerStore._drawPencil(ctx, this.pencilScreenPts(s), c,
           { selected: s.id === selectedId });
       else
         MarkerStore.drawShape(ctx, s.shape, p1, p2, c, { selected: s.id === selectedId });
+      ctx.restore();
 
       // Подпись под фигурой (многострочная — переносы по Enter)
       if (s.label) {
@@ -487,6 +514,10 @@ class MarkerStore {
         const sym = this.symbolByKey(m.symbol);
         const wS = this.customScreenSize(m);
         const hS = sym && sym.h ? wS * sym.h / sym.w : wS;
+        ctx.save();
+        if (m.rot) { // поворот вокруг центра знака
+          ctx.translate(p.x, p.y); ctx.rotate(m.rot); ctx.translate(-p.x, -p.y);
+        }
         if (sym && sym.img.complete && sym.img.naturalWidth) {
           ctx.drawImage(sym.img, p.x - wS / 2, p.y - hS / 2, wS, hS);
         } else {
@@ -496,6 +527,7 @@ class MarkerStore {
           ctx.strokeRect(p.x - wS / 2, p.y - hS / 2, wS, hS);
           ctx.setLineDash([]);
         }
+        ctx.restore();
         labelDy = hS / 2 + 4;
         selR = wS / 2 + 6;
       } else if (isText) {
@@ -527,6 +559,7 @@ class MarkerStore {
         const c = MARKER_COLORS[m.color] || '#e5484d';
         ctx.save();
         ctx.translate(p.x, p.y);
+        if (m.rot) ctx.rotate(m.rot); // поворот вокруг центра знака
         MarkerStore._drawGlyph(ctx, m.type, c);
         ctx.restore();
       }
@@ -544,6 +577,60 @@ class MarkerStore {
         ctx.setLineDash([]);
       }
     }
+
+    // Ручка вращения у выбранного объекта (тянуть мышью)
+    if (selectedId != null) {
+      const sel = this.byId(selectedId);
+      const h = sel && this.rotationHandle(sel);
+      if (h) {
+        ctx.save();
+        // стебель от края объекта к ручке
+        const k = h.edge / (h.edge + 26);
+        ctx.beginPath();
+        ctx.moveTo(h.cx + (h.x - h.cx) * k, h.cy + (h.y - h.cy) * k);
+        ctx.lineTo(h.x, h.y);
+        ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 1.6; ctx.stroke();
+        // сама ручка
+        ctx.beginPath(); ctx.arc(h.x, h.y, 6, 0, Math.PI * 2);
+        ctx.fillStyle = '#1a1a1a'; ctx.fill();
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
+  /** Центр вращения объекта в экранных координатах. */
+  rotCenter(m) {
+    if (m.shape) {
+      const [p1, p2] = this.shapeScreenPts(m);
+      return { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+    }
+    return this.screenPos(m);
+  }
+
+  /**
+   * Экранная позиция ручки вращения (над объектом, с учётом m.rot)
+   * или null, если вращение не поддерживается (текстовая метка).
+   * Возвращает {x, y, cx, cy, edge}: ручка + центр + радиус края объекта.
+   */
+  rotationHandle(m) {
+    if (!m.shape && m.type === 'text') return null;
+    const c = this.rotCenter(m);
+    let edge;
+    if (m.shape) {
+      const [p1, p2] = this.shapeScreenPts(m);
+      edge = Math.max(Math.abs(p2.x - p1.x), Math.abs(p2.y - p1.y)) / 2;
+    } else if (m.type === 'custom') {
+      edge = this.customScreenSize(m) / 2;
+    } else {
+      edge = 16;
+    }
+    const d = edge + 26; // ручка на 26 px выше края объекта
+    const a = (m.rot || 0) - Math.PI / 2; // «вверх» с учётом поворота
+    return {
+      x: c.x + d * Math.cos(a), y: c.y + d * Math.sin(a),
+      cx: c.x, cy: c.y, edge
+    };
   }
 
   /** Строки многострочного текста (переносы только по Enter). */
@@ -684,6 +771,13 @@ class MarkerStore {
   }
 
   /** Расстояние от точки (x,y) до отрезка a–b (экранные координаты). */
+  /** Повернуть точку (x,y) вокруг (cx,cy) на угол ang (рад). */
+  static _rotPt(x, y, cx, cy, ang) {
+    const dx = x - cx, dy = y - cy;
+    const cos = Math.cos(ang), sin = Math.sin(ang);
+    return { x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos };
+  }
+
   static _segDist(a, b, x, y) {
     const dx = b.x - a.x, dy = b.y - a.y;
     const len2 = dx * dx + dy * dy;
