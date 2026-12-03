@@ -135,22 +135,57 @@ async function main() {
     console.log('экспорт:', exp);
     await evalJs("document.getElementById('mpClose').click()");
 
-    // ── Ластик: стирание фигуры и замера линейки ──
+    // ── Ластик (теперь отдельный режим в тулбаре) ──
     // замер линейки: режим «Линейка», две точки, Esc — завершить
     await evalJs("document.getElementById('btnRuler').click()");
     await click(900, 150);
     await click(1200, 250);
     await evalJs("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
-    console.log('линейка, точек:', await evalJs("App.ruler.points.length"));
-    // обратно в «Маркеры» → ластик
-    await evalJs("document.getElementById('btnMarker').click()");
+    console.log('линейка: точек', await evalJs("App.ruler.points.length"),
+      '| сохранено замеров:', await evalJs("App.ruler.saved.length"));
+    // второй замер не должен стереть первый
+    await click(950, 170);
+    await click(1150, 300);
+    await evalJs("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+    console.log('после 2-го замера — сохранено:', await evalJs("App.ruler.saved.length"));
+    // ластик из тулбара
     await evalJs("document.getElementById('btnEraser').click()");
+    console.log('режим:', await evalJs("App.mode"));
     await click(575, 660);   // центр треугольника
-    await click(1050, 200);  // середина сегмента линейки
+    await click(1050, 200);  // середина сегмента первого замера
     await click(1500, 400);  // пустое место вне карты — ничего не должно стереться
     const after = await evalJs(
-      "JSON.stringify({markers: App.markers.markers.length, shapes: App.markers.shapes.map(s => s.shape), ruler: App.ruler.points.length})");
+      "JSON.stringify({markers: App.markers.markers.length, shapes: App.markers.shapes.map(s => s.shape), saved: App.ruler.saved.length})");
     console.log('после ластика:', after);
+    await evalJs("document.getElementById('btnPan').click()");
+
+    // ── Текстовая метка (как в draw.io) ──
+    await evalJs("document.getElementById('btnMarker').click()");
+    await evalJs("document.querySelector('[data-type=\"text\"]').click()");
+    await click(700, 470);   // ставим текст → сразу открывается карточка
+    await sleep(250);
+    await evalJs(`(() => {
+      const inp = document.getElementById('mpLabel');
+      inp.value = 'Рубеж 1';
+      inp.dispatchEvent(new Event('input'));
+    })()`);
+    await sleep(200);
+    console.log('текст:', await evalJs(
+      "JSON.stringify(App.markers.markers.find(m => m.type === 'text'))"));
+    console.log('sizeRow для текста виден:', await evalJs(
+      "!document.getElementById('mpSizeRow').classList.contains('hidden')"));
+    // размер текста: 300 м → 700 м
+    await evalJs(`(() => {
+      const s = document.getElementById('mpSize');
+      s.value = 700; s.dispatchEvent(new Event('input'));
+    })()`);
+    console.log('размер текста, м:', await evalJs(
+      "Math.round(App.markers.markers.find(m => m.type === 'text').size * App.cal.metersPerSquare)"));
+    // попадание по тексту (для ластика/поповера): центр текста
+    console.log('hitTest по тексту:', await evalJs("!!App.markers.hitTest(700, 470)"));
+    await evalJs("document.getElementById('mpClose').click()");
+    // экспорт включает замеры
+    console.log('экспорт measurements:', await evalJs("App.ruler.toJSON().length"));
 
     // ── Свои знаки (PNG): палитра, установка, размер ──
     await evalJs(`(() => {
@@ -176,8 +211,10 @@ async function main() {
       "document.getElementById('mpTitle').textContent + ' | sizeRow виден: ' + " +
       "!document.getElementById('mpSizeRow').classList.contains('hidden')"));
     // слайдер в поповере: 500 м → 1200 м
-    await evalJs(
-      "const s = document.getElementById('mpSize'); s.value = 1200; s.dispatchEvent(new Event('input'))");
+    await evalJs(`(() => {
+      const s = document.getElementById('mpSize');
+      s.value = 1200; s.dispatchEvent(new Event('input'));
+    })()`);
     console.log('новый размер, м:', await evalJs(
       "Math.round(App.markers.markers.find(m => m.type === 'custom').size * App.cal.metersPerSquare)"));
     console.log('экспорт symbols:', await evalJs("App.markers.symbolsToJSON().length"));

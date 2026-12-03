@@ -37,7 +37,6 @@ const App = {
   shapeType: null,             // 'line'|'rect'|'ellipse'|'triangle' или null (режим значков)
   symbolKey: null,             // ключ выбранного пользовательского знака (при markerType='custom')
   symbolSize: 500,             // размер нового своего знака, м (ширина на местности)
-  eraser: false,               // ластик: клик удаляет объект целиком (знак/фигуру/замер)
   drawingShape: null,          // {shape,X1,Y1,X2,Y2} — фигура в процессе протяжки
   _lastDragGrid: null,         // последняя точка сетки при перетаскивании фигуры
 
@@ -407,7 +406,8 @@ function setMode(mode) {
   $('btnPan').classList.toggle('active', mode === 'pan');
   $('btnRuler').classList.toggle('active', mode === 'ruler');
   $('btnMarker').classList.toggle('active', mode === 'marker' || mode === 'dragMarker');
-  App.canvas.classList.toggle('crosshair', ['ruler', 'marker'].includes(mode));
+  $('btnEraser').classList.toggle('active', mode === 'eraser');
+  App.canvas.classList.toggle('crosshair', ['ruler', 'marker', 'eraser'].includes(mode));
   $('markerPanel').classList.toggle('hidden', !(mode === 'marker' || mode === 'dragMarker'));
   updateRulerPanel();
   hideMarkerPop();
@@ -415,7 +415,7 @@ function setMode(mode) {
 }
 
 function updateRulerPanel() {
-  const show = App.mode === 'ruler' || App.ruler.points.length > 0;
+  const show = App.mode === 'ruler' || App.ruler.points.length > 0 || App.ruler.saved.length > 0;
   $('rulerPanel').classList.toggle('hidden', !show);
 }
 
@@ -565,6 +565,7 @@ function bindEvents() {
       if (App.drawingShape) { App.drawingShape = null; requestRender(); }
       else if (App.mode === 'ruler') finishRuler();
       else if (App.mode === 'dragMarker') setMode(App._returnMode);
+      else if (App.mode === 'eraser') setMode('pan');
       else hideMarkerPop();
     }
     if (e.key === 'Enter' && document.activeElement === $('searchInput')) doSearch();
@@ -583,36 +584,48 @@ function finishRuler() {
   requestRender();
 }
 
-/** Попадание курсора по любому сегменту линейки (допуск 8 экранных px). */
+/**
+ * Попадание курсора по линейке (допуск 8 экранных px):
+ * сначала текущий замер, затем сохранённые.
+ * @returns {{kind:'active'}|{kind:'saved',id:number}|null}
+ */
 function rulerHit(sx, sy) {
-  const pts = App.ruler.points;
-  if (pts.length < 2) return false;
-  for (let i = 1; i < pts.length; i++) {
-    const pa = App.cal.gridToPixel(pts[i - 1].X, pts[i - 1].Y);
-    const pb = App.cal.gridToPixel(pts[i].X, pts[i].Y);
-    const a = App.vp.imageToScreen(pa.x, pa.y);
-    const b = App.vp.imageToScreen(pb.x, pb.y);
-    if (MarkerStore._segDist(a, b, sx, sy) <= 8) return true;
-  }
-  return false;
+  const hitPts = pts => {
+    for (let i = 1; i < pts.length; i++) {
+      const pa = App.cal.gridToPixel(pts[i - 1].X, pts[i - 1].Y);
+      const pb = App.cal.gridToPixel(pts[i].X, pts[i].Y);
+      const a = App.vp.imageToScreen(pa.x, pa.y);
+      const b = App.vp.imageToScreen(pb.x, pb.y);
+      if (MarkerStore._segDist(a, b, sx, sy) <= 8) return true;
+    }
+    return false;
+  };
+  if (App.ruler.points.length >= 2 && hitPts(App.ruler.points)) return { kind: 'active' };
+  for (const m of App.ruler.saved)
+    if (hitPts(m.points)) return { kind: 'saved', id: m.id };
+  return null;
 }
 
 /**
  * Ластик (как в SketchUp): клик удаляет объект целиком.
- * Приоритет: условный знак/фигура → замер линейки (снимается целиком).
+ * Приоритет: условный знак/фигура → текущий замер → сохранённые замеры.
  */
 function eraseAt(sx, sy) {
   const hit = App.markers.hitTest(sx, sy);
   if (hit) {
-    const name = hit.shape ? SHAPE_NAMES[hit.shape] : MARKER_TYPE_NAMES[hit.type];
+    const name = hit.shape ? SHAPE_NAMES[hit.shape]
+      : hit.type === 'custom' ? (App.markers.symbolByKey(hit.symbol)?.name || 'Знак')
+      : MARKER_TYPE_NAMES[hit.type];
     App.markers.remove(hit.id);
     if (App.selectedMarker === hit.id) hideMarkerPop();
     toast(`Удалено: ${name} #${hit.id}`);
     requestRender();
     return;
   }
-  if (rulerHit(sx, sy)) {
-    App.ruler.clear();
+  const rh = rulerHit(sx, sy);
+  if (rh) {
+    if (rh.kind === 'active') App.ruler.clear();
+    else App.ruler.removeSaved(rh.id);
     updateRulerInfo(null);
     updateRulerPanel();
     toast('Замер линейки удалён');
@@ -622,7 +635,7 @@ function eraseAt(sx, sy) {
 
 /** Курсор ластика: красное пунктирное кольцо под мышью. */
 function drawEraserCursor(ctx) {
-  if (!App.eraser || App.mode !== 'marker' || !App.mouse.inside) return;
+  if (App.mode !== 'eraser' || !App.mouse.inside) return;
   const { sx, sy } = App.mouse;
   ctx.save();
   ctx.setLineDash([4, 3]);
@@ -656,9 +669,12 @@ function handleClick(e) {
       break;
     }
 
+    case 'eraser':
+      eraseAt(e.clientX, e.clientY);
+      break;
+
     case 'marker': {
       if (!cal.isReady) { toast('Сетка не привязана'); return; }
-      if (App.eraser) { eraseAt(e.clientX, e.clientY); return; }
       const hit = App.markers.hitTest(e.clientX, e.clientY);
       if (hit) { showMarkerPop(hit); return; }
       if (App.shapeType) return;  // фигуры ставятся протяжкой, а не кликом
@@ -673,7 +689,8 @@ function handleClick(e) {
         m.color = '';
         m.size = App.symbolSize / cal.metersPerSquare;
       } else if (App.markerType === 'text') {
-        showMarkerPop(m); // сразу предлагаем подпись
+        m.size = 0.3; // высота текста по умолчанию: 300 м на местности
+        showMarkerPop(m); // сразу предлагаем ввести текст
       }
       requestRender();
       break;
@@ -749,11 +766,9 @@ function buildSymbolPalette() {
     });
     btn.append(img, del);
     btn.addEventListener('click', () => {
-      // Выбор своего знака: снимаем выделение со значков/фигур/ластика
+      // Выбор своего знака: снимаем выделение со значков/фигур
       $('markerTypes').querySelectorAll('.mtype').forEach(b => b.classList.remove('active'));
       $('shapeTypes').querySelectorAll('.mtype').forEach(b => b.classList.remove('active'));
-      App.eraser = false;
-      $('btnEraser').classList.remove('active');
       App.shapeType = null;
       App.markerType = 'custom';
       App.symbolKey = s.key;
@@ -803,12 +818,17 @@ function showMarkerPop(m) {
     $('mpCoords').textContent =
       `X: ${fmtCoord(m.X, mps)}  |  Y: ${fmtCoord(m.Y, mps)}   (кв. ${fmtSquareSnail(m.X, m.Y)})`;
   }
-  // Ползунок размера — только для пользовательских знаков
+  // Ползунок размера — для пользовательских знаков и текстовых меток
   const sizeRow = $('mpSizeRow');
-  sizeRow.classList.toggle('hidden', m.type !== 'custom');
-  if (m.type === 'custom') {
-    const sizeM = Math.round(m.size * mps / 50) * 50;
-    $('mpSize').value = Math.min(2000, Math.max(100, sizeM));
+  const sizable = m.type === 'custom' || m.type === 'text';
+  sizeRow.classList.toggle('hidden', !sizable);
+  if (sizable) {
+    const slider = $('mpSize');
+    if (m.type === 'custom') { slider.min = 100; slider.max = 2000; slider.step = 50; }
+    else { slider.min = 50; slider.max = 1000; slider.step = 25; } // высота текста, м
+    const step = +slider.step;
+    const sizeM = Math.round(m.size * mps / step) * step;
+    slider.value = Math.min(+slider.max, Math.max(+slider.min, sizeM));
     $('mpSizeVal').textContent = Math.round(m.size * mps) + ' м';
   }
   $('mpLabel').value = m.label;
@@ -838,12 +858,6 @@ function bindMenuUI() {
 }
 
 function bindMarkerUI() {
-  // Выбор значка/фигуры выключает ластик и наоборот — режимы взаимоисключающие
-  const deactivateEraser = () => {
-    App.eraser = false;
-    $('btnEraser').classList.remove('active');
-  };
-
   $('markerTypes').querySelectorAll('.mtype').forEach(btn =>
     btn.addEventListener('click', () => {
       $('markerTypes').querySelectorAll('.mtype').forEach(b => b.classList.remove('active'));
@@ -853,7 +867,6 @@ function bindMarkerUI() {
       App.shapeType = null;          // выбор значка отключает режим фигур
       App.symbolKey = null;
       buildSymbolPalette();
-      deactivateEraser();
     }));
 
   // Фигуры: выбор фигуры отключает режим значков (рисуется протяжкой ЛКМ)
@@ -865,7 +878,6 @@ function bindMarkerUI() {
       App.shapeType = btn.dataset.shape;
       App.symbolKey = null;
       buildSymbolPalette();
-      deactivateEraser();
       toast(`${SHAPE_NAMES[App.shapeType]}: нажмите ЛКМ на карте и протяните`);
     }));
 
@@ -899,26 +911,13 @@ function bindMarkerUI() {
     $('symbolSizeVal').textContent = App.symbolSize + ' м';
   });
 
-  // Ползунок размера в поповере — меняет выбранный знак
+  // Ползунок размера в поповере — меняет выбранный знак или текстовую метку
   $('mpSize').addEventListener('input', () => {
     const m = App.markers.byId(App.selectedMarker);
-    if (m && m.type === 'custom') {
+    if (m && (m.type === 'custom' || m.type === 'text')) {
       m.size = +$('mpSize').value / App.cal.metersPerSquare;
       $('mpSizeVal').textContent = $('mpSize').value + ' м';
       requestRender();
-    }
-  });
-
-  // Ластик: клик удаляет знак/фигуру/замер линейки целиком
-  $('btnEraser').addEventListener('click', () => {
-    App.eraser = !App.eraser;
-    $('btnEraser').classList.toggle('active', App.eraser);
-    if (App.eraser) {
-      $('markerTypes').querySelectorAll('.mtype').forEach(b => b.classList.remove('active'));
-      $('shapeTypes').querySelectorAll('.mtype').forEach(b => b.classList.remove('active'));
-      App.shapeType = null;
-      hideMarkerPop();
-      toast('Ластик: клик по объекту удаляет его целиком');
     }
   });
 
@@ -961,7 +960,7 @@ function bindMarkerUI() {
     }
   });
 
-  // Экспорт в JSON-файл (знаки + фигуры + палитра своих знаков)
+  // Экспорт в JSON-файл (знаки + фигуры + замеры + палитра своих знаков)
   $('btnExportMarkers').addEventListener('click', () => {
     const payload = {
       app: 'beresta', version: 1,
@@ -969,6 +968,7 @@ function bindMarkerUI() {
       metersPerSquare: App.cal.metersPerSquare,
       markers: App.markers.toJSON(),
       shapes: App.markers.toJSONShapes(),
+      measurements: App.ruler.toJSON(),
       symbols: App.markers.symbolsToJSON()
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -992,6 +992,8 @@ function bindMarkerUI() {
       const arr = Array.isArray(data) ? data : data.markers;
       if (!Array.isArray(arr)) throw new Error('в файле нет массива markers');
       App.markers.clear();
+      App.ruler.clear();
+      App.ruler.clearSaved();
       // палитра своих знаков грузится ДО маркеров — они ссылаются на её ключи;
       // если в файле палитры нет (старый формат) — текущую не трогаем
       if (!Array.isArray(data) && Array.isArray(data.symbols)) {
@@ -1001,7 +1003,11 @@ function bindMarkerUI() {
       App.markers.fromJSON(arr);
       if (!Array.isArray(data) && Array.isArray(data.shapes))
         App.markers.fromJSONShapes(data.shapes);
+      if (!Array.isArray(data) && Array.isArray(data.measurements))
+        App.ruler.fromJSON(data.measurements);
       hideMarkerPop();
+      updateRulerInfo(null);
+      updateRulerPanel();
       requestRender();
       toast(`Импортировано: знаков ${App.markers.markers.length}, фигур ${App.markers.shapes.length}`);
     } catch (err) {
@@ -1421,6 +1427,8 @@ function init() {
     if (!App.cal.isReady) { toast('Сетка не привязана'); return; }
     setMode(App.mode === 'marker' ? 'pan' : 'marker');
   });
+  $('btnEraser').addEventListener('click', () =>
+    setMode(App.mode === 'eraser' ? 'pan' : 'eraser'));
   $('btnFit').addEventListener('click', () => { App.vp.fit(App.imgW, App.imgH); requestRender(); });
   $('btnGrid').addEventListener('click', () => {
     App.showGrid = !App.showGrid;
@@ -1428,10 +1436,13 @@ function init() {
     requestRender();
   });
   $('btnRulerClear').addEventListener('click', () => {
+    const n = App.ruler.saved.length;
     App.ruler.clear();
+    App.ruler.clearSaved();
     updateRulerInfo(null);
     updateRulerPanel();
     requestRender();
+    if (n > 0) toast(`Удалено замеров: ${n}`);
   });
   $('btnSearch').addEventListener('click', doSearch);
   // Живые подсказки названий по мере ввода (включая «название + квадрат»)

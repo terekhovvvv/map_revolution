@@ -25,16 +25,52 @@ class Ruler {
     /** @type {{X:number, Y:number}[]} вершины ломаной в координатах сетки */
     this.points = [];
     this.finished = false; // замер завершён (2×клик / Esc / ПКМ)
+    /**
+     * Завершённые замеры — остаются на карте как постоянные объекты,
+     * пока их не удалят ластиком или кнопкой «Очистить замеры».
+     * @type {{id:number, points:{X:number,Y:number}[]}[]}
+     */
+    this.saved = [];
+    this._nextSavedId = 1;
   }
 
   clear() { this.points = []; this.finished = false; }
+  clearSaved() { this.saved = []; }
+  removeSaved(id) { this.saved = this.saved.filter(m => m.id !== id); }
 
   addPoint(X, Y) {
-    if (this.finished) this.clear(); // новый замер поверх старого
+    if (this.finished) this.clear(); // новый замер поверх старого (старый уже в saved)
     this.points.push({ X, Y });
   }
 
-  finish() { if (this.points.length > 0) this.finished = true; }
+  finish() {
+    if (this.points.length > 1) {
+      // завершённый замер сохраняется на карте как объект
+      this.saved.push({
+        id: this._nextSavedId++,
+        points: this.points.map(p => ({ X: p.X, Y: p.Y }))
+      });
+    }
+    if (this.points.length > 0) this.finished = true;
+  }
+
+  /* ─── Сериализация ─── */
+  toJSON() {
+    return this.saved.map(m => ({ id: m.id, points: m.points.map(p => ({ ...p })) }));
+  }
+  fromJSON(arr) {
+    this.saved = [];
+    for (const m of arr) {
+      if (!Array.isArray(m.points)) continue;
+      const pts = m.points
+        .filter(p => Number.isFinite(p.X) && Number.isFinite(p.Y))
+        .map(p => ({ X: p.X, Y: p.Y }));
+      if (pts.length < 2) continue;
+      const id = Number.isFinite(m.id) ? m.id : this._nextSavedId;
+      this.saved.push({ id, points: pts });
+      this._nextSavedId = Math.max(this._nextSavedId, id + 1);
+    }
+  }
 
   /** Длина одного сегмента в метрах. */
   static segMeters(a, b, mps) {
@@ -74,6 +110,9 @@ class Ruler {
    * @param {{X:number,Y:number}|null} hover — «резиновый» сегмент к курсору
    */
   render(ctx, hover) {
+    // Сначала — сохранённые замеры (приглушённым стилем, под активным)
+    for (const m of this.saved) this._renderSaved(ctx, m);
+
     if (this.points.length === 0) return;
     const toScreen = g => {
       const p = this.cal.gridToPixel(g.X, g.Y);
@@ -113,6 +152,42 @@ class Ruler {
       ctx.fillStyle = '#ffd479';
       ctx.fillText(label, mx, my - 6);
     }
+  }
+
+  /**
+   * Сохранённый замер: приглушённая ломаная + мелкие вершины
+   * + итоговая длина у последней точки.
+   */
+  _renderSaved(ctx, m) {
+    const toScreen = g => {
+      const p = this.cal.gridToPixel(g.X, g.Y);
+      return this.vp.imageToScreen(p.x, p.y);
+    };
+    const pts = m.points.map(toScreen);
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    pts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.setLineDash([7, 5]);
+    ctx.strokeStyle = 'rgba(255,176,32,0.8)'; ctx.lineWidth = 1.6; ctx.stroke();
+    ctx.setLineDash([]);
+    for (const p of pts) {
+      ctx.beginPath(); ctx.arc(p.x, p.y, 2.6, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,176,32,0.9)'; ctx.fill();
+    }
+    const mps = this.cal.metersPerSquare;
+    let total = 0;
+    for (let i = 1; i < m.points.length; i++)
+      total += Ruler.segMeters(m.points[i - 1], m.points[i], mps);
+    const last = pts[pts.length - 1];
+    const label = Ruler.fmtMeters(total);
+    ctx.font = '12px "Segoe UI", sans-serif';
+    ctx.textAlign = 'left';
+    const w = ctx.measureText(label).width + 10;
+    ctx.fillStyle = 'rgba(15,20,26,0.75)';
+    ctx.beginPath(); ctx.roundRect(last.x + 8, last.y - 24, w, 17, 4); ctx.fill();
+    ctx.fillStyle = '#ffd479';
+    ctx.fillText(label, last.x + 13, last.y - 12);
   }
 }
 
@@ -249,6 +324,13 @@ class MarkerStore {
     for (let i = this.markers.length - 1; i >= 0; i--) {
       const m = this.markers[i];
       const p = this.screenPos(m);
+      if (m.type === 'text' && m.label) {
+        // текстовая метка: попадание по рамке текста
+        const fontPx = Math.max((m.size || 0.3) * this.cal.pixelsPerSquare() * this.vp.scale, 6);
+        const w = m.label.length * fontPx * 0.6;
+        if (Math.abs(sx - p.x) <= w / 2 + 6 && Math.abs(sy - p.y) <= fontPx / 2 + 6) return m;
+        continue;
+      }
       const r = m.type === 'custom' ? Math.max(14, this.customScreenSize(m) / 2) : 14;
       if (Math.hypot(p.x - sx, p.y - sy) <= r) return m;
     }
@@ -280,13 +362,16 @@ class MarkerStore {
           label: typeof m.label === 'string' ? m.label : ''
         });
       } else {
-        this.markers.push({
+        const rec = {
           id,
           type: MARKER_TYPE_NAMES[m.type] ? m.type : 'point',
           color: MARKER_COLORS[m.color] ? m.color : 'red',
           X: m.X, Y: m.Y,
           label: typeof m.label === 'string' ? m.label : ''
-        });
+        };
+        // у текстовой метки хранится размер (высота шрифта в квадратах сетки)
+        if (rec.type === 'text' && Number.isFinite(m.size) && m.size > 0) rec.size = m.size;
+        this.markers.push(rec);
       }
       this._nextId = Math.max(this._nextId, id + 1);
     }
@@ -341,9 +426,15 @@ class MarkerStore {
     for (const m of this.markers) {
       const p = this.screenPos(m);
       const isCustom = m.type === 'custom';
-      const pad = isCustom ? this.customScreenSize(m) : 60;
+      const isText = m.type === 'text' && m.label; // текст рисуется самим текстом
+      const fontPx = isText
+        ? Math.max((m.size || 0.3) * this.cal.pixelsPerSquare() * this.vp.scale, 6) : 0;
+      const pad = isCustom ? this.customScreenSize(m)
+        : isText ? Math.max(m.label.length * fontPx * 0.6, fontPx)
+        : 60;
       if (p.x < -pad || p.y < -pad || p.x > this.vp.w + pad || p.y > this.vp.h + pad) continue;
       let labelDy = 15; // отступ подписи от центра знака
+      let selR = 18;    // радиус рамки выбранного
 
       if (isCustom) {
         // Пользовательский PNG-знак: размер привязан к масштабу карты
@@ -360,6 +451,22 @@ class MarkerStore {
           ctx.setLineDash([]);
         }
         labelDy = hS / 2 + 4;
+        selR = wS / 2 + 6;
+      } else if (isText) {
+        // Текстовая метка (как в draw.io): на карте — сам текст,
+        // размер в квадратах сетки → масштабируется вместе с картой
+        const c = MARKER_COLORS[m.color] || '#e5484d';
+        ctx.font = `bold ${fontPx}px "Segoe UI", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = Math.max(fontPx / 7, 2);
+        ctx.strokeStyle = 'rgba(15,20,26,0.85)'; // тёмная обводка — читается на светлой карте
+        ctx.strokeText(m.label, p.x, p.y);
+        ctx.fillStyle = c;
+        ctx.fillText(m.label, p.x, p.y);
+        ctx.textBaseline = 'alphabetic';
+        selR = Math.max(ctx.measureText(m.label).width, fontPx) / 2 + 6;
       } else {
         const c = MARKER_COLORS[m.color] || '#e5484d';
         ctx.save();
@@ -368,8 +475,8 @@ class MarkerStore {
         ctx.restore();
       }
 
-      // Подпись под значком
-      if (m.label) {
+      // Подпись под значком (у текстовой метки подпись = сам текст)
+      if (m.label && !isText) {
         ctx.font = '12px "Segoe UI", sans-serif';
         ctx.textAlign = 'center';
         const w = ctx.measureText(m.label).width + 8;
@@ -383,8 +490,7 @@ class MarkerStore {
       if (m.id === selectedId) {
         ctx.setLineDash([4, 3]);
         ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6;
-        const r = isCustom ? this.customScreenSize(m) / 2 + 6 : 18;
-        ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(p.x, p.y, selR, 0, Math.PI * 2); ctx.stroke();
         ctx.setLineDash([]);
       }
     }
