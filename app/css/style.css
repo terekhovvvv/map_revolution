@@ -192,7 +192,19 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
   width: 205px;
   display: flex; flex-direction: column;
   padding: 14px;
+  max-height: calc(100vh - 110px); /* не выезжать за низ экрана */
+  overflow-y: auto;
+  overflow-x: hidden;
 }
+/* Тонкий скроллбар в боевой палитре */
+#markerPanel::-webkit-scrollbar { width: 8px; }
+#markerPanel::-webkit-scrollbar-track { background: transparent; }
+#markerPanel::-webkit-scrollbar-thumb {
+  background: rgba(196, 186, 130, 0.28);
+  border-radius: 4px;
+}
+#markerPanel::-webkit-scrollbar-thumb:hover { background: rgba(196, 186, 130, 0.45); }
+#markerPanel { scrollbar-width: thin; scrollbar-color: rgba(196,186,130,0.28) transparent; }
 /* Сетка 2×3: все кнопки строго одинаковой высоты, иконка над подписью */
 .marker-types {
   display: grid;
@@ -238,6 +250,61 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
   box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.5);
 }
 .col { display: flex; flex-direction: column; gap: 7px; }
+/* Кнопки панели маркеров: текст переносится, не раздувая панель */
+#markerPanel .col button {
+  white-space: normal;
+  line-height: 1.25;
+  padding: 8px 10px;
+}
+
+/* Палитра пользовательских PNG-знаков */
+.symbol-palette {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.symbol-palette .hint { grid-column: 1 / -1; font-size: 12px; }
+.msym {
+  position: relative;
+  display: flex; align-items: center; justify-content: center;
+  height: 56px;
+  padding: 4px;
+}
+.msym img {
+  max-width: 100%; max-height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.msym.active {
+  background: var(--olive);
+  border-color: var(--olive-bright);
+  box-shadow: 0 4px 16px rgba(139, 160, 78, 0.4),
+              inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+.msym-del {
+  position: absolute; top: 2px; right: 2px;
+  width: 18px; height: 18px;
+  border-radius: 50%;
+  background: #3a2a28;
+  border: 1px solid rgba(229, 100, 79, 0.6);
+  color: #ff9d8d;
+  font-size: 12px; line-height: 16px;
+  text-align: center;
+  cursor: pointer;
+  display: none;
+}
+.msym:hover .msym-del { display: block; }
+.msym-del:hover { background: rgba(229, 100, 79, 0.35); }
+
+/* Ползунок размера (панель и поповер) */
+.size-row {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 12px; color: var(--muted);
+  margin: 4px 0 8px;
+}
+.size-row input[type="range"] { flex: 1; min-width: 0; accent-color: var(--gold); }
+.size-row b { color: var(--gold-soft); min-width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
 
 /* ─── Панель линейки ──────────────────────────────────────── */
 #rulerPanel { left: 16px; bottom: 64px; width: 245px; }

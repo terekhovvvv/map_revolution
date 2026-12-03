@@ -130,13 +130,75 @@ const MARKER_TYPE_NAMES = {
   obstacle: 'Препятствие', obs: 'НП', text: 'Текст'
 };
 
+/**
+ * Фигуры, рисуемые протяжкой мыши (как в Paint):
+ * прямая, прямоугольник, эллис (окружность), треугольник.
+ * Хранятся двумя углами рамки в координатах сетки (X1,Y1)-(X2,Y2).
+ */
+const SHAPE_NAMES = {
+  line: 'Линия', rect: 'Прямоугольник',
+  ellipse: 'Эллипс', triangle: 'Треугольник'
+};
+
 class MarkerStore {
   constructor(cal, vp) {
     this.cal = cal;
     this.vp = vp;
     /** @type {{id:number,type:string,color:string,X:number,Y:number,label:string}[]} */
     this.markers = [];
+    /** @type {{id:number,shape:string,color:string,X1:number,Y1:number,X2:number,Y2:number,label:string}[]} */
+    this.shapes = [];
+    /**
+     * Библиотека пользовательских знаков (PNG), загруженных пользователем.
+     * @type {{key:string,name:string,dataUrl:string,w:number,h:number,img:HTMLImageElement}[]}
+     */
+    this.symbols = [];
+    this._nextSymId = 1;
     this._nextId = 1;
+  }
+
+  /* ─── Библиотека пользовательских знаков ─── */
+
+  /**
+   * Добавить PNG-знак в палитру.
+   * @returns {object|null} запись знака (с key) или null при ошибке
+   */
+  addSymbol(name, dataUrl, key = null) {
+    const s = {
+      key: key || 'sym' + this._nextSymId++,
+      name, dataUrl, img: new Image(), w: 0, h: 0
+    };
+    s.img.onload = () => {
+      s.w = s.img.naturalWidth; s.h = s.img.naturalHeight;
+      if (typeof requestRender === 'function') requestRender();
+    };
+    s.img.src = dataUrl;
+    this.symbols.push(s);
+    return s;
+  }
+
+  symbolByKey(key) { return this.symbols.find(s => s.key === key); }
+
+  /** Удалить знак из палитры вместе со всеми его установками на карте. */
+  removeSymbol(key) {
+    this.symbols = this.symbols.filter(s => s.key !== key);
+    this.markers = this.markers.filter(m => m.symbol !== key);
+  }
+
+  symbolsToJSON() {
+    return this.symbols.map(s => ({ key: s.key, name: s.name, dataUrl: s.dataUrl }));
+  }
+  /** Заменяет палитру содержимым файла; ключи сохраняются (на них ссылаются знаки). */
+  symbolsFromJSON(arr) {
+    this.symbols = [];
+    for (const s of arr) {
+      if (typeof s.dataUrl !== 'string' || !s.dataUrl.startsWith('data:image/')) continue;
+      const rec = this.addSymbol(
+        typeof s.name === 'string' && s.name ? s.name : 'Знак', s.dataUrl,
+        typeof s.key === 'string' && s.key ? s.key : null);
+      const m = rec.key.match(/^sym(\d+)$/);
+      if (m) this._nextSymId = Math.max(this._nextSymId, +m[1] + 1);
+    }
   }
 
   add(type, color, X, Y, label = '') {
@@ -145,13 +207,24 @@ class MarkerStore {
     return m;
   }
 
-  remove(id) {
-    this.markers = this.markers.filter(m => m.id !== id);
+  /** Добавить фигуру по двум углам рамки (координаты сетки). */
+  addShape(shape, color, X1, Y1, X2, Y2, label = '') {
+    const s = { id: this._nextId++, shape, color, X1, Y1, X2, Y2, label };
+    this.shapes.push(s);
+    return s;
   }
 
-  clear() { this.markers = []; }
+  remove(id) {
+    this.markers = this.markers.filter(m => m.id !== id);
+    this.shapes = this.shapes.filter(s => s.id !== id);
+  }
 
-  byId(id) { return this.markers.find(m => m.id === id); }
+  clear() { this.markers = []; this.shapes = []; }
+
+  byId(id) {
+    return this.markers.find(m => m.id === id) ||
+           this.shapes.find(s => s.id === id) || undefined;
+  }
 
   /** Экранная позиция маркера. */
   screenPos(m) {
@@ -159,11 +232,30 @@ class MarkerStore {
     return this.vp.imageToScreen(p.x, p.y);
   }
 
-  /** Попадание курсора по маркеру (радиус 14 экранных px). */
+  /** Экранные координаты двух углов рамки фигуры. */
+  shapeScreenPts(s) {
+    const a = this.cal.gridToPixel(s.X1, s.Y1);
+    const b = this.cal.gridToPixel(s.X2, s.Y2);
+    return [this.vp.imageToScreen(a.x, a.y), this.vp.imageToScreen(b.x, b.y)];
+  }
+
+  /** Экранная ширина пользовательского знака в px (size — в квадратах сетки). */
+  customScreenSize(m) {
+    return Math.max((m.size || 0.5) * this.cal.pixelsPerSquare() * this.vp.scale, 8);
+  }
+
+  /** Попадание курсора по маркеру или фигуре (знаки — в радиусе 14 экранных px). */
   hitTest(sx, sy) {
     for (let i = this.markers.length - 1; i >= 0; i--) {
-      const p = this.screenPos(this.markers[i]);
-      if (Math.hypot(p.x - sx, p.y - sy) <= 14) return this.markers[i];
+      const m = this.markers[i];
+      const p = this.screenPos(m);
+      const r = m.type === 'custom' ? Math.max(14, this.customScreenSize(m) / 2) : 14;
+      if (Math.hypot(p.x - sx, p.y - sy) <= r) return m;
+    }
+    for (let i = this.shapes.length - 1; i >= 0; i--) {
+      const [p1, p2] = this.shapeScreenPts(this.shapes[i]);
+      if (MarkerStore._hitShape(this.shapes[i].shape, p1, p2, sx, sy))
+        return this.shapes[i];
     }
     return null;
   }
@@ -178,30 +270,103 @@ class MarkerStore {
     for (const m of arr) {
       if (!Number.isFinite(m.X) || !Number.isFinite(m.Y)) continue;
       const id = Number.isFinite(m.id) ? m.id : this._nextId;
-      this.markers.push({
+      if (m.type === 'custom') {
+        // пользовательский знак: нужен символ из палитры (грузится до маркеров)
+        if (!this.symbolByKey(m.symbol)) continue;
+        this.markers.push({
+          id, type: 'custom', symbol: m.symbol, color: '',
+          X: m.X, Y: m.Y,
+          size: Number.isFinite(m.size) && m.size > 0 ? m.size : 0.5,
+          label: typeof m.label === 'string' ? m.label : ''
+        });
+      } else {
+        this.markers.push({
+          id,
+          type: MARKER_TYPE_NAMES[m.type] ? m.type : 'point',
+          color: MARKER_COLORS[m.color] ? m.color : 'red',
+          X: m.X, Y: m.Y,
+          label: typeof m.label === 'string' ? m.label : ''
+        });
+      }
+      this._nextId = Math.max(this._nextId, id + 1);
+    }
+  }
+
+  toJSONShapes() {
+    return this.shapes.map(s => ({ ...s }));
+  }
+  fromJSONShapes(arr) {
+    for (const s of arr) {
+      if (!SHAPE_NAMES[s.shape]) continue;
+      if (![s.X1, s.Y1, s.X2, s.Y2].every(Number.isFinite)) continue;
+      const id = Number.isFinite(s.id) ? s.id : this._nextId;
+      this.shapes.push({
         id,
-        type: MARKER_TYPE_NAMES[m.type] ? m.type : 'point',
-        color: MARKER_COLORS[m.color] ? m.color : 'red',
-        X: m.X, Y: m.Y,
-        label: typeof m.label === 'string' ? m.label : ''
+        shape: s.shape,
+        color: MARKER_COLORS[s.color] ? s.color : 'red',
+        X1: s.X1, Y1: s.Y1, X2: s.X2, Y2: s.Y2,
+        label: typeof s.label === 'string' ? s.label : ''
       });
       this._nextId = Math.max(this._nextId, id + 1);
     }
   }
 
   /**
-   * Отрисовка всех знаков в экранных координатах.
-   * @param {number|null} selectedId — подсветка выбранного знака
+   * Отрисовка всех фигур и знаков в экранных координатах.
+   * Фигуры рисуются под знаками (знаки остаются «поверх» обстановки).
+   * @param {number|null} selectedId — подсветка выбранного объекта
    */
   render(ctx, selectedId) {
+    for (const s of this.shapes) {
+      const [p1, p2] = this.shapeScreenPts(s);
+      const minx = Math.min(p1.x, p2.x), maxx = Math.max(p1.x, p2.x);
+      const miny = Math.min(p1.y, p2.y), maxy = Math.max(p1.y, p2.y);
+      if (maxx < -60 || minx > this.vp.w + 60 || maxy < -60 || miny > this.vp.h + 60) continue;
+      const c = MARKER_COLORS[s.color] || '#e5484d';
+      MarkerStore.drawShape(ctx, s.shape, p1, p2, c, { selected: s.id === selectedId });
+
+      // Подпись под фигурой
+      if (s.label) {
+        const cx = (minx + maxx) / 2;
+        ctx.font = '12px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        const w = ctx.measureText(s.label).width + 8;
+        ctx.fillStyle = 'rgba(15,20,26,0.78)';
+        ctx.beginPath(); ctx.roundRect(cx - w / 2, maxy + 10, w, 17, 4); ctx.fill();
+        ctx.fillStyle = '#eaf1f8';
+        ctx.fillText(s.label, cx, maxy + 23);
+      }
+    }
+
     for (const m of this.markers) {
       const p = this.screenPos(m);
-      if (p.x < -60 || p.y < -60 || p.x > this.vp.w + 60 || p.y > this.vp.h + 60) continue;
-      const c = MARKER_COLORS[m.color] || '#e5484d';
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      MarkerStore._drawGlyph(ctx, m.type, c);
-      ctx.restore();
+      const isCustom = m.type === 'custom';
+      const pad = isCustom ? this.customScreenSize(m) : 60;
+      if (p.x < -pad || p.y < -pad || p.x > this.vp.w + pad || p.y > this.vp.h + pad) continue;
+      let labelDy = 15; // отступ подписи от центра знака
+
+      if (isCustom) {
+        // Пользовательский PNG-знак: размер привязан к масштабу карты
+        const sym = this.symbolByKey(m.symbol);
+        const wS = this.customScreenSize(m);
+        const hS = sym && sym.h ? wS * sym.h / sym.w : wS;
+        if (sym && sym.img.complete && sym.img.naturalWidth) {
+          ctx.drawImage(sym.img, p.x - wS / 2, p.y - hS / 2, wS, hS);
+        } else {
+          // заглушка, пока картинка не догрузилась
+          ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+          ctx.strokeRect(p.x - wS / 2, p.y - hS / 2, wS, hS);
+          ctx.setLineDash([]);
+        }
+        labelDy = hS / 2 + 4;
+      } else {
+        const c = MARKER_COLORS[m.color] || '#e5484d';
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        MarkerStore._drawGlyph(ctx, m.type, c);
+        ctx.restore();
+      }
 
       // Подпись под значком
       if (m.label) {
@@ -209,19 +374,132 @@ class MarkerStore {
         ctx.textAlign = 'center';
         const w = ctx.measureText(m.label).width + 8;
         ctx.fillStyle = 'rgba(15,20,26,0.78)';
-        ctx.beginPath(); ctx.roundRect(p.x - w / 2, p.y + 15, w, 17, 4); ctx.fill();
+        ctx.beginPath(); ctx.roundRect(p.x - w / 2, p.y + labelDy, w, 17, 4); ctx.fill();
         ctx.fillStyle = '#eaf1f8';
-        ctx.fillText(m.label, p.x, p.y + 28);
+        ctx.fillText(m.label, p.x, p.y + labelDy + 13);
       }
 
       // Рамка выбранного знака
       if (m.id === selectedId) {
         ctx.setLineDash([4, 3]);
         ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6;
-        ctx.beginPath(); ctx.arc(p.x, p.y, 18, 0, Math.PI * 2); ctx.stroke();
+        const r = isCustom ? this.customScreenSize(m) / 2 + 6 : 18;
+        ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke();
         ctx.setLineDash([]);
       }
     }
+  }
+
+  /**
+   * Отрисовка фигуры по двум экранным углам рамки.
+   * Используется и для готовых фигур, и для «резинового» превью при рисовании.
+   * Стиль как у линейки: белая подложка + цветная линия, полупрозрачная заливка.
+   */
+  static drawShape(ctx, type, p1, p2, color, { preview = false, selected = false } = {}) {
+    const minx = Math.min(p1.x, p2.x), maxx = Math.max(p1.x, p2.x);
+    const miny = Math.min(p1.y, p2.y), maxy = Math.max(p1.y, p2.y);
+    const w = maxx - minx, h = maxy - miny;
+
+    const path = () => {
+      ctx.beginPath();
+      switch (type) {
+        case 'line':
+          ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y);
+          break;
+        case 'rect':
+          ctx.rect(minx, miny, w, h);
+          break;
+        case 'ellipse':
+          ctx.ellipse((minx + maxx) / 2, (miny + maxy) / 2,
+                      Math.max(w / 2, 0.5), Math.max(h / 2, 0.5), 0, 0, Math.PI * 2);
+          break;
+        case 'triangle':
+          ctx.moveTo((minx + maxx) / 2, miny);
+          ctx.lineTo(maxx, maxy); ctx.lineTo(minx, maxy);
+          ctx.closePath();
+          break;
+      }
+    };
+
+    ctx.save();
+    ctx.lineJoin = 'round';
+    if (preview) ctx.setLineDash([7, 5]);
+
+    if (type !== 'line') {
+      path();
+      ctx.fillStyle = color + '26'; // заливка ~15% прозрачности
+      ctx.fill();
+    }
+    // белая подложка, затем цветная линия — читается на любом фоне карты
+    path();
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 4.5; ctx.stroke();
+    path();
+    ctx.strokeStyle = color; ctx.lineWidth = 2.2; ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Концы линии — точки-«ручки»
+    if (type === 'line') {
+      for (const p of [p1, p2]) {
+        ctx.beginPath(); ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = color; ctx.fill();
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.stroke();
+      }
+    }
+
+    // Рамка выбранной фигуры
+    if (selected) {
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6;
+      ctx.strokeRect(minx - 6, miny - 6, w + 12, h + 12);
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
+  }
+
+  /** Расстояние от точки (x,y) до отрезка a–b (экранные координаты). */
+  static _segDist(a, b, x, y) {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy;
+    let t = len2 ? ((x - a.x) * dx + (y - a.y) * dy) / len2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(x - (a.x + t * dx), y - (a.y + t * dy));
+  }
+
+  /**
+   * Попадание курсора (x,y) по фигуре с экранными углами p1–p2:
+   * по контуру (допуск 8 px) или внутрь замкнутой фигуры.
+   */
+  static _hitShape(type, p1, p2, x, y) {
+    const T = 8;
+    const minx = Math.min(p1.x, p2.x), maxx = Math.max(p1.x, p2.x);
+    const miny = Math.min(p1.y, p2.y), maxy = Math.max(p1.y, p2.y);
+    switch (type) {
+      case 'line':
+        return MarkerStore._segDist(p1, p2, x, y) <= T;
+      case 'rect':
+        // попадание = внутрь рамки с допуском (включая заливку)
+        return x >= minx - T && x <= maxx + T && y >= miny - T && y <= maxy + T;
+      case 'ellipse': {
+        const rx = Math.max((maxx - minx) / 2, 1), ry = Math.max((maxy - miny) / 2, 1);
+        const dx = (x - (minx + maxx) / 2) / rx, dy = (y - (miny + maxy) / 2) / ry;
+        return Math.hypot(dx, dy) <= 1 + T / Math.max(rx, ry);
+      }
+      case 'triangle': {
+        const a = { x: (minx + maxx) / 2, y: miny };
+        const b = { x: maxx, y: maxy };
+        const c = { x: minx, y: maxy };
+        if (MarkerStore._segDist(a, b, x, y) <= T ||
+            MarkerStore._segDist(b, c, x, y) <= T ||
+            MarkerStore._segDist(c, a, x, y) <= T) return true;
+        // точка внутри треугольника: одинаковый знак трёх векторных произведений
+        const cross = (p, q) => (q.x - p.x) * (y - p.y) - (q.y - p.y) * (x - p.x);
+        const d1 = cross(a, b), d2 = cross(b, c), d3 = cross(c, a);
+        const neg = d1 < 0 || d2 < 0 || d3 < 0;
+        const pos = d1 > 0 || d2 > 0 || d3 > 0;
+        return !(neg && pos);
+      }
+    }
+    return false;
   }
 
   /** Геометрия значков (рисуется в локальных координатах, центр = (0,0)). */

@@ -44,6 +44,27 @@
     <button data-type="obs"      class="mtype" title="Наблюдательный пункт">◉<span>НП</span></button>
     <button data-type="text"     class="mtype" title="Произвольная текстовая метка">T<span>Текст</span></button>
   </div>
+  <div class="panel-title">Фигуры</div>
+  <div id="shapeTypes" class="marker-types">
+    <button data-shape="line"     class="mtype" title="Прямая линия — нажать ЛКМ и протянуть">╱<span>Линия</span></button>
+    <button data-shape="rect"     class="mtype" title="Прямоугольник — нажать ЛКМ и протянуть">▭<span>Прямоуг.</span></button>
+    <button data-shape="ellipse"  class="mtype" title="Эллипс / окружность — нажать ЛКМ и протянуть">◯<span>Эллипс</span></button>
+    <button data-shape="triangle" class="mtype" title="Треугольник — нажать ЛКМ и протянуть">△<span>Треуг.</span></button>
+  </div>
+  <div class="hint">Фигуры рисуются протяжкой ЛКМ; цвет — из палитры ниже. Esc / ПКМ — отменить рисование.</div>
+  <div class="panel-title">Свои знаки</div>
+  <div id="symbolPalette" class="symbol-palette">
+    <div class="hint" id="symbolEmpty">Пока пусто — добавьте свои PNG-обозначения.</div>
+  </div>
+  <div class="col">
+    <button id="btnAddSymbols" title="Открыть проводник и выбрать один или несколько PNG-файлов">🖼 Добавить PNG-файлы…</button>
+    <button id="btnAddSymbolsDir" title="Открыть проводник и выбрать папку — все PNG из неё попадут в палитру">📁 Добавить папку с PNG…</button>
+  </div>
+  <div class="size-row">
+    <span>Размер:</span>
+    <input type="range" id="symbolSize" min="100" max="2000" step="50" value="500">
+    <b id="symbolSizeVal">500 м</b>
+  </div>
   <div class="panel-title">Цвет</div>
   <div id="markerColors" class="marker-colors">
     <button data-color="red"   class="mcolor active" style="--c:#e5484d" title="Красный"></button>
@@ -53,6 +74,7 @@
   </div>
   <div class="panel-title">Обстановка</div>
   <div class="col">
+    <button id="btnEraser" title="Ластик: клик по объекту удаляет его целиком — знаки, фигуры и замеры линейки">🧽 Ластик</button>
     <button id="btnExportMarkers">💾 Сохранить в JSON</button>
     <button id="btnImportMarkers">📂 Загрузить из JSON</button>
     <button id="btnClearMarkers" class="danger">🗑 Удалить все знаки</button>
@@ -79,6 +101,11 @@
 <div id="markerPop" class="panel popover hidden">
   <b id="mpTitle">Маркер</b>
   <div id="mpCoords" class="hint"></div>
+  <div id="mpSizeRow" class="size-row hidden">
+    <span>Размер:</span>
+    <input type="range" id="mpSize" min="100" max="2000" step="50">
+    <b id="mpSizeVal"></b>
+  </div>
   <input id="mpLabel" type="text" placeholder="Подпись / комментарий…">
   <div class="row buttons">
     <button id="mpDrag">✥ Перетащить</button>
@@ -87,8 +114,10 @@
   </div>
 </div>
 
-<!-- Скрытый input для импорта обстановки -->
+<!-- Скрытые input для импорта обстановки и своих знаков -->
 <input type="file" id="importInput" accept="application/json,.json" hidden>
+<input type="file" id="symbolsInput" accept="image/png" multiple hidden>
+<input type="file" id="symbolsDirInput" accept="image/png" multiple webkitdirectory hidden>
 
 <!-- ═══════════ Главное меню (показывается при запуске) ═══════════ -->
 <div id="mainMenu">
@@ -125,6 +154,9 @@
 
       <div class="help-sec">📍 Условные знаки</div>
       <div class="help-item">«📍 Маркеры» → выбрать знак и цвет → клик по карте. Клик по знаку — подпись, координаты, перетаскивание, удаление. Обстановку можно сохранить в JSON и загрузить обратно.</div>
+      <div class="help-item">Фигуры (линия, прямоугольник, эллипс, треугольник) рисуются протяжкой: выбрать фигуру и цвет → нажать ЛКМ на карте и протянуть → отпустить. Клик по фигуре — подпись, перемещение, удаление.</div>
+      <div class="help-item">«🧽 Ластик» — клик по любому объекту удаляет его целиком: условный знак, фигуру или замер линейки. Удобно для быстрой расчистки обстановки.</div>
+      <div class="help-item">Свои знаки: «🖼 Добавить PNG-файлы…» или «📁 Добавить папку с PNG…» — выбранные картинки появятся в палитре. Клик по значку в палитре → клик по карте ставит знак. Размер задаётся ползунком (в метрах на местности) и меняется у уже поставленного знака в его карточке.</div>
     </div>
     <button id="btnHelpClose" class="primary">Продолжить</button>
   </div>
