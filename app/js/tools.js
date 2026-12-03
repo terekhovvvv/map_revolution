@@ -205,7 +205,8 @@ const MARKER_TYPE_NAMES = {
  */
 const SHAPE_NAMES = {
   line: 'Линия', rect: 'Прямоугольник',
-  ellipse: 'Эллипс', triangle: 'Треугольник'
+  ellipse: 'Эллипс', triangle: 'Треугольник',
+  arrow: 'Стрелка', pencil: 'Карандаш'
 };
 
 class MarkerStore {
@@ -282,6 +283,14 @@ class MarkerStore {
     return s;
   }
 
+  /** Добавить ломаную «карандаш» (массив точек сетки {X,Y}). */
+  addPencil(color, pts, label = '') {
+    const s = { id: this._nextId++, shape: 'pencil', color,
+      pts: pts.map(p => ({ X: p.X, Y: p.Y })), label };
+    this.shapes.push(s);
+    return s;
+  }
+
   remove(id) {
     this.markers = this.markers.filter(m => m.id !== id);
     this.shapes = this.shapes.filter(s => s.id !== id);
@@ -300,11 +309,28 @@ class MarkerStore {
     return this.vp.imageToScreen(p.x, p.y);
   }
 
-  /** Экранные координаты двух углов рамки фигуры. */
+  /** Экранные координаты двух углов рамки фигуры (для ломаной — её bbox). */
   shapeScreenPts(s) {
+    if (s.shape === 'pencil') {
+      const pts = this.pencilScreenPts(s);
+      let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
+      for (const p of pts) {
+        minx = Math.min(minx, p.x); maxx = Math.max(maxx, p.x);
+        miny = Math.min(miny, p.y); maxy = Math.max(maxy, p.y);
+      }
+      return [{ x: minx, y: miny }, { x: maxx, y: maxy }];
+    }
     const a = this.cal.gridToPixel(s.X1, s.Y1);
     const b = this.cal.gridToPixel(s.X2, s.Y2);
     return [this.vp.imageToScreen(a.x, a.y), this.vp.imageToScreen(b.x, b.y)];
+  }
+
+  /** Экранные координаты всех точек ломаной «карандаш». */
+  pencilScreenPts(s) {
+    return s.pts.map(g => {
+      const p = this.cal.gridToPixel(g.X, g.Y);
+      return this.vp.imageToScreen(p.x, p.y);
+    });
   }
 
   /** Экранная ширина пользовательского знака в px (size — в квадратах сетки). */
@@ -330,9 +356,17 @@ class MarkerStore {
       if (Math.hypot(p.x - sx, p.y - sy) <= r) return m;
     }
     for (let i = this.shapes.length - 1; i >= 0; i--) {
-      const [p1, p2] = this.shapeScreenPts(this.shapes[i]);
-      if (MarkerStore._hitShape(this.shapes[i].shape, p1, p2, sx, sy))
-        return this.shapes[i];
+      const s = this.shapes[i];
+      if (s.shape === 'pencil') {
+        // ломаная: попадание по любому сегменту (допуск 8 px)
+        const pts = this.pencilScreenPts(s);
+        for (let k = 1; k < pts.length; k++)
+          if (MarkerStore._segDist(pts[k - 1], pts[k], sx, sy) <= 8) return s;
+        continue;
+      }
+      const [p1, p2] = this.shapeScreenPts(s);
+      if (MarkerStore._hitShape(s.shape, p1, p2, sx, sy))
+        return s;
     }
     return null;
   }
@@ -380,6 +414,22 @@ class MarkerStore {
   fromJSONShapes(arr) {
     for (const s of arr) {
       if (!SHAPE_NAMES[s.shape]) continue;
+      if (s.shape === 'pencil') {
+        // ломаная: массив точек вместо углов рамки
+        if (!Array.isArray(s.pts)) continue;
+        const pts = s.pts
+          .filter(p => Number.isFinite(p.X) && Number.isFinite(p.Y))
+          .map(p => ({ X: p.X, Y: p.Y }));
+        if (pts.length < 2) continue;
+        const pid = Number.isFinite(s.id) ? s.id : this._nextId;
+        this.shapes.push({
+          id: pid, shape: 'pencil',
+          color: MARKER_COLORS[s.color] ? s.color : 'red',
+          pts, label: typeof s.label === 'string' ? s.label : ''
+        });
+        this._nextId = Math.max(this._nextId, pid + 1);
+        continue;
+      }
       if (![s.X1, s.Y1, s.X2, s.Y2].every(Number.isFinite)) continue;
       const id = Number.isFinite(s.id) ? s.id : this._nextId;
       this.shapes.push({
@@ -405,7 +455,11 @@ class MarkerStore {
       const miny = Math.min(p1.y, p2.y), maxy = Math.max(p1.y, p2.y);
       if (maxx < -60 || minx > this.vp.w + 60 || maxy < -60 || miny > this.vp.h + 60) continue;
       const c = MARKER_COLORS[s.color] || '#e5484d';
-      MarkerStore.drawShape(ctx, s.shape, p1, p2, c, { selected: s.id === selectedId });
+      if (s.shape === 'pencil')
+        MarkerStore._drawPencil(ctx, this.pencilScreenPts(s), c,
+          { selected: s.id === selectedId });
+      else
+        MarkerStore.drawShape(ctx, s.shape, p1, p2, c, { selected: s.id === selectedId });
 
       // Подпись под фигурой (многострочная — переносы по Enter)
       if (s.label) {
@@ -498,6 +552,38 @@ class MarkerStore {
   }
 
   /**
+   * Ломаная «от руки» (карандаш) в экранных координатах:
+   * белая подложка + цветная линия со скруглением; selected — рамка bbox.
+   */
+  static _drawPencil(ctx, pts, color, { preview = false, selected = false } = {}) {
+    if (pts.length < 2) return;
+    ctx.save();
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    const path = () => {
+      ctx.beginPath();
+      pts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+    };
+    if (preview) ctx.setLineDash([7, 5]);
+    path();
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 4.5; ctx.stroke();
+    path();
+    ctx.strokeStyle = color; ctx.lineWidth = 2.2; ctx.stroke();
+    ctx.setLineDash([]);
+    if (selected) {
+      let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
+      for (const p of pts) {
+        minx = Math.min(minx, p.x); maxx = Math.max(maxx, p.x);
+        miny = Math.min(miny, p.y); maxy = Math.max(maxy, p.y);
+      }
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6;
+      ctx.strokeRect(minx - 6, miny - 6, maxx - minx + 12, maxy - miny + 12);
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
+  }
+
+  /**
    * Пилюля-подпись с тёмным фоном; многострочная — строки друг под другом.
    * (cx, top) — центр по X и верх пилюли в экранных координатах.
    */
@@ -529,6 +615,7 @@ class MarkerStore {
       ctx.beginPath();
       switch (type) {
         case 'line':
+        case 'arrow':
           ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y);
           break;
         case 'rect':
@@ -550,7 +637,7 @@ class MarkerStore {
     ctx.lineJoin = 'round';
     if (preview) ctx.setLineDash([7, 5]);
 
-    if (type !== 'line') {
+    if (type !== 'line' && type !== 'arrow') {
       path();
       ctx.fillStyle = color + '26'; // заливка ~15% прозрачности
       ctx.fill();
@@ -562,8 +649,23 @@ class MarkerStore {
     ctx.strokeStyle = color; ctx.lineWidth = 2.2; ctx.stroke();
     ctx.setLineDash([]);
 
+    // Наконечник стрелки у конечной точки (белая подложка + цвет)
+    if (type === 'arrow') {
+      const ang = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+      const headLen = 13, spread = 0.46; // длина и полуугол наконечника, px/рад
+      for (const sign of [-1, 1]) {
+        const a = ang + Math.PI + sign * spread;
+        const hx = p2.x + headLen * Math.cos(a);
+        const hy = p2.y + headLen * Math.sin(a);
+        ctx.beginPath(); ctx.moveTo(p2.x, p2.y); ctx.lineTo(hx, hy);
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 4.5; ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(p2.x, p2.y); ctx.lineTo(hx, hy);
+        ctx.strokeStyle = color; ctx.lineWidth = 2.2; ctx.stroke();
+      }
+    }
+
     // Концы линии — точки-«ручки»
-    if (type === 'line') {
+    if (type === 'line' || type === 'arrow') {
       for (const p of [p1, p2]) {
         ctx.beginPath(); ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
         ctx.fillStyle = color; ctx.fill();
@@ -600,6 +702,7 @@ class MarkerStore {
     const miny = Math.min(p1.y, p2.y), maxy = Math.max(p1.y, p2.y);
     switch (type) {
       case 'line':
+      case 'arrow':
         return MarkerStore._segDist(p1, p2, x, y) <= T;
       case 'rect':
         // попадание = внутрь рамки с допуском (включая заливку)

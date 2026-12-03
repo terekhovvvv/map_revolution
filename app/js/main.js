@@ -161,6 +161,15 @@ function render() {
 function drawShapePreview(ctx) {
   const ds = App.drawingShape;
   if (!ds) return;
+  if (ds.shape === 'pencil') {
+    // превью ломаной «от руки»
+    if (ds.pts.length > 1)
+      MarkerStore._drawPencil(ctx, ds.pts.map(g => {
+        const p = App.cal.gridToPixel(g.X, g.Y);
+        return App.vp.imageToScreen(p.x, p.y);
+      }), MARKER_COLORS[App.markerColor] || '#e5484d', { preview: true });
+    return;
+  }
   const [p1, p2] = App.markers.shapeScreenPts(ds);
   MarkerStore.drawShape(ctx, ds.shape, p1, p2,
     MARKER_COLORS[App.markerColor] || '#e5484d', { preview: true });
@@ -529,7 +538,12 @@ function bindEvents() {
         const img = App.vp.screenToImage(e.clientX, e.clientY);
         if (img.x < 0 || img.y < 0 || img.x > App.imgW || img.y > App.imgH) return;
         const g = App.cal.pixelToGrid(img.x, img.y);
-        App.drawingShape = { shape: App.shapeType, X1: g.X, Y1: g.Y, X2: g.X, Y2: g.Y };
+        if (App.shapeType === 'pencil') {
+          // карандаш: ломаная от руки, точки добавляются в mousemove
+          App.drawingShape = { shape: 'pencil', pts: [g], lastX: e.clientX, lastY: e.clientY };
+        } else {
+          App.drawingShape = { shape: App.shapeType, X1: g.X, Y1: g.Y, X2: g.X, Y2: g.Y };
+        }
         cv.setPointerCapture(e.pointerId);
       }
     }
@@ -547,8 +561,18 @@ function bindEvents() {
       // Протяжка фигуры: обновляем второй угол рамки
       const img = App.vp.screenToImage(e.clientX, e.clientY);
       const g = App.cal.pixelToGrid(img.x, img.y);
-      App.drawingShape.X2 = g.X;
-      App.drawingShape.Y2 = g.Y;
+      if (App.drawingShape.shape === 'pencil') {
+        // карандаш: новая точка каждые ~3 экранных px
+        if (Math.hypot(e.clientX - App.drawingShape.lastX,
+                       e.clientY - App.drawingShape.lastY) >= 3) {
+          App.drawingShape.pts.push(g);
+          App.drawingShape.lastX = e.clientX;
+          App.drawingShape.lastY = e.clientY;
+        }
+      } else {
+        App.drawingShape.X2 = g.X;
+        App.drawingShape.Y2 = g.Y;
+      }
     } else if (App.dragObj) {
       // Перетаскивание знака/фигуры зажатой ЛКМ: экран → пиксели → сетка
       const m = App.markers.byId(App.dragObj.id);
@@ -559,7 +583,9 @@ function bindEvents() {
           const dX = g.X - App.dragObj.lastGrid.X, dY = g.Y - App.dragObj.lastGrid.Y;
           if (dX !== 0 || dY !== 0) {
             if (m.shape) { // фигуру двигаем на дельту курсора (оба угла разом)
-              m.X1 += dX; m.Y1 += dY; m.X2 += dX; m.Y2 += dY;
+              if (m.shape === 'pencil')
+                for (const p of m.pts) { p.X += dX; p.Y += dY; }
+              else { m.X1 += dX; m.Y1 += dY; m.X2 += dX; m.Y2 += dY; }
             } else {
               m.X += dX; m.Y += dY;
             }
@@ -600,6 +626,16 @@ function bindEvents() {
     if (App.drawingShape) {
       const ds = App.drawingShape;
       App.drawingShape = null;
+      if (e.button === 0 && ds.shape === 'pencil') {
+        // карандаш: ломаная готова, если набрано минимум 2 точки
+        if (ds.pts.length >= 2) {
+          History.push();
+          App.markers.addPencil(App.markerColor, ds.pts);
+          toast(`${SHAPE_NAMES.pencil} добавлен`);
+        }
+        requestRender();
+        return;
+      }
       if (e.button === 0) {
         // отбрасываем случайные микродраги (< 6 экранных px)
         const [p1, p2] = App.markers.shapeScreenPts(ds);
@@ -896,7 +932,18 @@ function showMarkerPop(m) {
   const mps = App.cal.metersPerSquare;
   if (m.shape) {
     $('mpTitle').textContent = `${SHAPE_NAMES[m.shape]} #${m.id}`;
-    if (m.shape === 'line') {
+    if (m.shape === 'pencil') {
+      // длина ломаной — сумма всех сегментов
+      let len = 0;
+      for (let i = 1; i < m.pts.length; i++)
+        len += Ruler.segMeters(m.pts[i - 1], m.pts[i], mps);
+      $('mpCoords').textContent = `Длина: ${Ruler.fmtMeters(len)}`;
+    } else if (m.shape === 'arrow') {
+      const len = Ruler.segMeters({ X: m.X1, Y: m.Y1 }, { X: m.X2, Y: m.Y2 }, mps);
+      const az = Ruler.segAzimuth({ X: m.X1, Y: m.Y1 }, { X: m.X2, Y: m.Y2 });
+      $('mpCoords').textContent =
+        `Длина: ${Ruler.fmtMeters(len)}  |  Дир. угол: ${az.toFixed(1)}°`;
+    } else if (m.shape === 'line') {
       const len = Ruler.segMeters({ X: m.X1, Y: m.Y1 }, { X: m.X2, Y: m.Y2 }, mps);
       $('mpCoords').textContent = `Длина: ${Ruler.fmtMeters(len)}`;
     } else {
