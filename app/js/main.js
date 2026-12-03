@@ -40,6 +40,12 @@ const App = {
   rotating: null,              // {id,cx,cy,startAngle,objRot,pre,moved} — жест вращения
   _histArmed: { label: true, size: true }, // одна запись в истории на сеанс правки
 
+  // Страницы (вкладки как в draw.io): у каждой своя обстановка
+  pages: [{ id: 1, name: 'Карта', kind: 'map' }], // kind: 'map' | 'blank'
+  activePageId: 1,
+  pageContent: {},             // pageId -> сериализованная обстановка неактивных страниц
+  _nextPageId: 2,
+
   highlight: null,             // {kind:'square'|'point', X, Y, until} | {kind:'points', pts:[{X,Y}], until}
   showGrid: false              // поверх скана: расчётная сетка для визуальной проверки
 };
@@ -130,10 +136,13 @@ function render() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, vp.w, vp.h);
 
-  // ── Карта: рисуем ТОЛЬКО видимый фрагмент исходного битмапа.
+  // ── Подложка: скан карты на страницах 'map', «бумага» на 'blank'.
+  //    Карта: рисуем ТОЛЬКО видимый фрагмент исходного битмапа.
   //    drawImage с source-rect — аппаратно ускоряется и не трогает
   //    невидимые мегапиксели, что критично для PNG ~15000×15000.
-  if (App.bitmap) {
+  if (App.bitmap && activePage().kind === 'blank') {
+    drawBlankSheet(ctx);
+  } else if (App.bitmap) {
     const tl = vp.screenToImage(0, 0);
     const br = vp.screenToImage(vp.w, vp.h);
     const sx = Math.max(0, Math.min(App.imgW, tl.x));
@@ -472,6 +481,279 @@ const History = {
     $('btnRedo').disabled = !this.redoStack.length;
   }
 };
+
+/* ─────────── Страницы (вкладки как в draw.io) ───────────
+   У каждой страницы своя обстановка: знаки, фигуры, замеры линейки.
+   Вид страницы: 'map' — поверх скана карты, 'blank' — чистый лист
+   («бумага» с тонкой сеткой). Калибровка ОБЩАЯ для всех страниц,
+   поэтому координаты и расстояния на чистом листе остаются
+   осмысленными (та же сетка, 1 квадрат = 1000 м).
+   Палитра своих знаков глобальная и в обстановку страниц не входит. */
+
+function activePage() {
+  return App.pages.find(p => p.id === App.activePageId) || App.pages[0];
+}
+
+/** Сериализованная обстановка текущего состояния (объект, не строка). */
+function pageSnapshot() {
+  return {
+    markers: App.markers.toJSON(),
+    shapes: App.markers.toJSONShapes(),
+    measurements: App.ruler.toJSON(),
+    rulerPoints: App.ruler.points.map(p => ({ X: p.X, Y: p.Y })),
+    rulerFinished: App.ruler.finished
+  };
+}
+
+/** Сохранить обстановку активной страницы в pageContent. */
+function saveActivePage() {
+  const p = activePage();
+  if (p) App.pageContent[p.id] = pageSnapshot();
+}
+
+/** Загрузить обстановку страницы в редактор и сделать её активной. */
+function loadPage(page) {
+  App.activePageId = page.id;
+  const c = App.pageContent[page.id] || {};
+  App.markers.fromJSON(c.markers || []);
+  App.markers.shapes = [];
+  App.markers.fromJSONShapes(c.shapes || []);
+  App.ruler.points = (c.rulerPoints || [])
+    .filter(p => Number.isFinite(p.X) && Number.isFinite(p.Y))
+    .map(p => ({ X: p.X, Y: p.Y }));
+  App.ruler.finished = !!c.rulerFinished;
+  App.ruler.fromJSON(c.measurements || []);
+  App.highlight = null;
+  hideMarkerPop();
+  // История undo/redo ведётся по страницам: при переключении сбрасываем
+  History.undoStack.length = 0;
+  History.redoStack.length = 0;
+  History.updateButtons();
+  updateRulerInfo(null);
+  updateRulerPanel();
+  requestRender();
+}
+
+function switchPage(id) {
+  if (id === App.activePageId) return;
+  const page = App.pages.find(p => p.id === id);
+  if (!page) return;
+  saveActivePage();
+  loadPage(page);
+  renderPageTabs();
+}
+
+function addPage(kind) {
+  const name = prompt(
+    kind === 'map' ? 'Название новой страницы с картой:' : 'Название чистого листа:',
+    kind === 'map' ? `Карта ${App.pages.length + 1}` : `Лист ${App.pages.length + 1}`);
+  if (name === null) return;                       // отмена
+  saveActivePage();
+  const page = {
+    id: App._nextPageId++,
+    name: name.trim() || (kind === 'map' ? 'Карта' : 'Лист'),
+    kind
+  };
+  App.pages.push(page);
+  App.pageContent[page.id] = { markers: [], shapes: [], measurements: [], rulerPoints: [], rulerFinished: false };
+  loadPage(page);
+  renderPageTabs();
+  toast(`Страница «${page.name}» создана`);
+}
+
+function deletePage(id) {
+  if (App.pages.length <= 1) { toast('Последнюю страницу удалить нельзя'); return; }
+  const idx = App.pages.findIndex(p => p.id === id);
+  if (idx < 0) return;
+  const page = App.pages[idx];
+  if (!confirm(`Удалить страницу «${page.name}» со всей её обстановкой?`)) return;
+  if (App.activePageId === id) {
+    App.pages.splice(idx, 1);
+    delete App.pageContent[id];
+    App.activePageId = null;
+    loadPage(App.pages[Math.max(0, idx - 1)]);
+  } else {
+    saveActivePage();                  // активную не тронули — просто перестраховка
+    App.pages.splice(idx, 1);
+    delete App.pageContent[id];
+  }
+  renderPageTabs();
+  toast(`Страница «${page.name}» удалена`);
+}
+
+/** Перерисовать полосу вкладок страниц. */
+function renderPageTabs() {
+  const box = $('pageTabs');
+  box.innerHTML = '';
+  for (const p of App.pages) {
+    const tab = document.createElement('div');
+    tab.className = 'ptab' + (p.id === App.activePageId ? ' active' : '');
+    tab.title = `${p.name}\nКлик — переключить · двойной клик — переименовать`;
+    const icon = document.createElement('span');
+    icon.textContent = p.kind === 'map' ? '🗺 ' : '▢ ';
+    const label = document.createElement('span');
+    label.textContent = p.name;
+    tab.appendChild(icon);
+    tab.appendChild(label);
+    if (App.pages.length > 1) {
+      const x = document.createElement('button');
+      x.className = 'ptab-x';
+      x.textContent = '×';
+      x.title = 'Удалить страницу';
+      x.addEventListener('click', e => { e.stopPropagation(); deletePage(p.id); });
+      tab.appendChild(x);
+    }
+    tab.addEventListener('click', () => switchPage(p.id));
+    tab.addEventListener('dblclick', () => {
+      const name = prompt('Новое название страницы:', p.name);
+      if (name !== null && name.trim()) { p.name = name.trim(); renderPageTabs(); }
+    });
+    box.appendChild(tab);
+  }
+  const add = document.createElement('button');
+  add.className = 'ptab-add';
+  add.textContent = '+';
+  add.title = 'Добавить страницу';
+  add.addEventListener('click', e => {
+    e.stopPropagation();
+    $('pageAddMenu').classList.toggle('hidden');
+  });
+  box.appendChild(add);
+}
+
+function bindPagesUI() {
+  $('btnAddPageMap').addEventListener('click', () => {
+    $('pageAddMenu').classList.add('hidden');
+    addPage('map');
+  });
+  $('btnAddPageBlank').addEventListener('click', () => {
+    $('pageAddMenu').classList.add('hidden');
+    addPage('blank');
+  });
+  document.addEventListener('click', e => {
+    const menu = $('pageAddMenu');
+    if (!menu.classList.contains('hidden') &&
+        !menu.contains(e.target) && !e.target.closest('.ptab-add'))
+      menu.classList.add('hidden');
+  });
+}
+
+/**
+ * Собрать объект экспорта (формат v2): все страницы + палитра своих
+ * знаков. Обстановка активной страницы дублируется на верхнем уровне
+ * (markers/shapes/measurements), чтобы файл открывался старыми версиями.
+ */
+function exportPayload() {
+  saveActivePage();
+  return {
+    app: 'beresta', version: 2,
+    savedAt: new Date().toISOString(),
+    metersPerSquare: App.cal.metersPerSquare,
+    markers: App.markers.toJSON(),
+    shapes: App.markers.toJSONShapes(),
+    measurements: App.ruler.toJSON(),
+    pages: App.pages.map(p => ({
+      id: p.id, name: p.name, kind: p.kind,
+      content: App.pageContent[p.id] ||
+        { markers: [], shapes: [], measurements: [], rulerPoints: [], rulerFinished: false }
+    })),
+    symbols: App.markers.symbolsToJSON()
+  };
+}
+
+/**
+ * Импорт обстановки из разобранного JSON-объекта.
+ * Формат v2 (есть массив pages) — пересобирает все страницы целиком;
+ * старый одностраничный формат — заменяет обстановку активной страницы.
+ */
+function importPayload(data) {
+  const arr = Array.isArray(data) ? data : data.markers;
+  if (!Array.isArray(arr)) throw new Error('в файле нет массива markers');
+  // палитра своих знаков грузится ДО маркеров — они ссылаются на её ключи;
+  // если в файле палитры нет (старый формат) — текущую не трогаем
+  if (!Array.isArray(data) && Array.isArray(data.symbols)) {
+    App.markers.symbolsFromJSON(data.symbols);
+    buildSymbolPalette();
+  }
+  if (!Array.isArray(data) && Array.isArray(data.pages) && data.pages.length) {
+    // Формат v2: top-level markers/shapes/measurements — лишь дубль
+    // активной страницы для старых версий, поэтому их не читаем.
+    App.pages = data.pages.map(p => ({
+      id: Number.isFinite(p.id) ? p.id : 0,
+      name: String(p.name || 'Страница'),
+      kind: p.kind === 'blank' ? 'blank' : 'map'
+    }));
+    App.pageContent = {};
+    for (const p of data.pages)
+      App.pageContent[Number.isFinite(p.id) ? p.id : 0] = p.content || {};
+    App._nextPageId = Math.max(...App.pages.map(p => p.id)) + 1;
+    App.activePageId = null;
+    loadPage(App.pages[0]);        // также сбрасывает историю undo/redo
+    renderPageTabs();
+    toast(`Импортировано страниц: ${App.pages.length}`);
+    return;
+  }
+  // Старый одностраничный формат
+  History.push();
+  App.markers.clear();
+  App.ruler.clear();
+  App.ruler.clearSaved();
+  App.markers.fromJSON(arr);
+  if (!Array.isArray(data) && Array.isArray(data.shapes))
+    App.markers.fromJSONShapes(data.shapes);
+  if (!Array.isArray(data) && Array.isArray(data.measurements))
+    App.ruler.fromJSON(data.measurements);
+  hideMarkerPop();
+  updateRulerInfo(null);
+  updateRulerPanel();
+  requestRender();
+  toast(`Импортировано: знаков ${App.markers.markers.length}, фигур ${App.markers.shapes.length}`);
+}
+
+/**
+ * «Бумага» чистого листа: светлый лист в границах карты + тонкая
+ * координатная сетка (та же калибровка, что и у карты — расстояния
+ * и координаты на листе остаются осмысленными).
+ */
+function drawBlankSheet(ctx) {
+  const { vp, cal } = App;
+  const tl = vp.imageToScreen(0, 0);
+  const br = vp.imageToScreen(App.imgW, App.imgH);
+  ctx.save();
+  // тень и сам лист
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.fillRect(tl.x + 6, tl.y + 6, br.x - tl.x, br.y - tl.y);
+  ctx.fillStyle = '#f7f4ea';
+  ctx.fillRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+  ctx.strokeStyle = 'rgba(60,60,60,0.6)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+  // тонкая километровая сетка — полилинии через узлы, как в drawGridOverlay
+  if (cal.isReady) {
+    const b = cal.bounds;
+    ctx.strokeStyle = 'rgba(70,100,160,0.30)';
+    ctx.lineWidth = 1;
+    for (let Y = Math.ceil(b.minY); Y <= Math.floor(b.maxY); Y++) {
+      ctx.beginPath();
+      for (let X = b.minX; X <= b.maxX + 1e-9; X += 0.25) {
+        const p = cal.gridToPixel(Math.min(X, b.maxX), Y);
+        const s = vp.imageToScreen(p.x, p.y);
+        X === b.minX ? ctx.moveTo(s.x, s.y) : ctx.lineTo(s.x, s.y);
+      }
+      ctx.stroke();
+    }
+    for (let X = Math.ceil(b.minX); X <= Math.floor(b.maxX); X++) {
+      ctx.beginPath();
+      for (let Y = b.minY; Y <= b.maxY + 1e-9; Y += 0.25) {
+        const p = cal.gridToPixel(X, Math.min(Y, b.maxY));
+        const s = vp.imageToScreen(p.x, p.y);
+        Y === b.minY ? ctx.moveTo(s.x, s.y) : ctx.lineTo(s.x, s.y);
+      }
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
 
 /* ─────────── Режимы ─────────── */
 
@@ -1189,17 +1471,9 @@ function bindMarkerUI() {
     }
   });
 
-  // Экспорт в JSON-файл (знаки + фигуры + замеры + палитра своих знаков)
+  // Экспорт в JSON-файл (все страницы + палитра своих знаков, формат v2)
   $('btnExportMarkers').addEventListener('click', () => {
-    const payload = {
-      app: 'beresta', version: 1,
-      savedAt: new Date().toISOString(),
-      metersPerSquare: App.cal.metersPerSquare,
-      markers: App.markers.toJSON(),
-      shapes: App.markers.toJSONShapes(),
-      measurements: App.ruler.toJSON(),
-      symbols: App.markers.symbolsToJSON()
-    };
+    const payload = exportPayload();
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     const stamp = new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-');
@@ -1207,7 +1481,7 @@ function bindMarkerUI() {
     a.download = `markers_${stamp}.json`;
     a.click();
     URL.revokeObjectURL(a.href);
-    toast(`Экспортировано: знаков ${payload.markers.length}, фигур ${payload.shapes.length}`);
+    toast(`Экспортировано: страниц ${payload.pages.length}, знаков ${payload.markers.length}, фигур ${payload.shapes.length}`);
   });
 
   // Импорт из JSON-файла (заменяет текущую обстановку)
@@ -1217,29 +1491,7 @@ function bindMarkerUI() {
     e.target.value = '';
     if (!file) return;
     try {
-      const data = JSON.parse(await file.text());
-      const arr = Array.isArray(data) ? data : data.markers;
-      if (!Array.isArray(arr)) throw new Error('в файле нет массива markers');
-      History.push();
-      App.markers.clear();
-      App.ruler.clear();
-      App.ruler.clearSaved();
-      // палитра своих знаков грузится ДО маркеров — они ссылаются на её ключи;
-      // если в файле палитры нет (старый формат) — текущую не трогаем
-      if (!Array.isArray(data) && Array.isArray(data.symbols)) {
-        App.markers.symbolsFromJSON(data.symbols);
-        buildSymbolPalette();
-      }
-      App.markers.fromJSON(arr);
-      if (!Array.isArray(data) && Array.isArray(data.shapes))
-        App.markers.fromJSONShapes(data.shapes);
-      if (!Array.isArray(data) && Array.isArray(data.measurements))
-        App.ruler.fromJSON(data.measurements);
-      hideMarkerPop();
-      updateRulerInfo(null);
-      updateRulerPanel();
-      requestRender();
-      toast(`Импортировано: знаков ${App.markers.markers.length}, фигур ${App.markers.shapes.length}`);
+      importPayload(JSON.parse(await file.text()));
     } catch (err) {
       toast('Ошибка импорта: ' + err.message);
     }
@@ -1700,6 +1952,8 @@ function init() {
   bindMarkerUI();
   bindMenuUI();
   buildSymbolPalette();
+  bindPagesUI();
+  renderPageTabs();
 
   setMode('pan');
   updateStatus();
