@@ -1,3 +1,5 @@
 .vs/
 node_modules/
 *_test.png
+runtime/
+beresta_portable.zip
