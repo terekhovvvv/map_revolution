@@ -384,6 +384,23 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
 /* ─── Поповеры ────────────────────────────────────────────── */
 .popover { z-index: 60; width: 265px; padding: 15px; }
 .popover b { display: block; margin-bottom: 7px; color: var(--gold-soft); }
+/* Шапка карточки: название слева, замок-иконка справа на одной линии */
+.mp-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 7px; }
+.mp-head b { margin-bottom: 0; }
+#mpLock {
+  padding: 3px 8px; font-size: 15px; line-height: 1.2;
+  border-radius: 8px; flex: none;
+}
+#mpLock.locked {
+  background: var(--olive);
+  border-color: var(--olive-bright);
+  box-shadow: 0 3px 12px rgba(139, 160, 78, 0.4);
+}
+/* Строка поворота: метка, поле и кнопка строго в одну линию */
+#mpRotRow { display: flex; align-items: center; gap: 7px; }
+#mpRotRow .mp-rot-label { white-space: nowrap; }
+#mpRotRow .mp-deg { color: var(--muted); }
+#mpRotReset { margin-left: auto; }
 .popover .row { margin: 8px 0; display: flex; gap: 8px; align-items: center; }
 .popover label { display: flex; justify-content: space-between; width: 100%; gap: 8px; align-items: center; }
 .popover input[type="number"] { width: 100px; }

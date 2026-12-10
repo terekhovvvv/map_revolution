@@ -1078,7 +1078,7 @@ function bindEvents() {
     requestRender();
   });
 
-  // Двойной клик — завершить линейку
+  // Двойной клик — завершить линейку / снять замок с объекта
   cv.addEventListener('dblclick', e => {
     if (App.mode === 'ruler') {
       e.preventDefault();
@@ -1089,6 +1089,18 @@ function bindEvents() {
         if (Math.hypot(a.X - b.X, a.Y - b.Y) < 1e-9) p.pop();
       }
       finishRuler();
+      return;
+    }
+    // Двойной клик по зафиксированному замком объекту (в любом режиме):
+    // разблокировать и сразу открыть карточку редактирования
+    if (!App.cal.isReady) return;
+    const hit = App.markers.hitTest(e.clientX, e.clientY);
+    if (hit && hit.locked) {
+      History.push();
+      hit.locked = false;
+      showMarkerPop(hit);
+      toast('Объект разблокирован');
+      requestRender();
     }
   });
 
@@ -1521,9 +1533,15 @@ function showMarkerPop(m) {
   // Строка поворота — для всех объектов, кроме текстовых меток
   $('mpRotRow').classList.toggle('hidden', !m.shape && m.type === 'text');
   $('mpRotInput').value = String(((Math.round((m.rot || 0) * 180 / Math.PI) % 360) + 360) % 360);
-  // Замок: фиксация объекта от выделения и правок в режиме обозначений
-  $('mpLock').checked = !!m.locked;
+  // Замок-иконка в шапке карточки
+  updateLockBtn(m);
   requestRender();
+}
+
+/** Замок-иконка в шапке карточки: 🔒 зафиксирован / 🔓 свободен. */
+function updateLockBtn(m) {
+  $('mpLock').textContent = m.locked ? '🔒' : '🔓';
+  $('mpLock').classList.toggle('locked', !!m.locked);
 }
 
 function hideMarkerPop() {
@@ -1658,13 +1676,14 @@ function bindMarkerUI() {
     }
   });
 
-  // Замок: объект не выделяется кликом в режиме обозначений, не тянется,
-  // не вращается и не стирается ластиком (снять замок — клик в режиме обзора)
-  $('mpLock').addEventListener('change', () => {
+  // Замок-иконка в шапке карточки: фиксация объекта от выделения и правок
+  // в режиме обозначений (снять замок можно и двойным кликом по объекту)
+  $('mpLock').addEventListener('click', () => {
     const m = App.markers.byId(App.selectedMarker);
     if (!m) return;
     History.push();
-    m.locked = $('mpLock').checked;
+    m.locked = !m.locked;
+    updateLockBtn(m);
     requestRender();
     toast(m.locked
       ? 'Объект зафиксирован: клики в режиме обозначений проходят насквозь'
