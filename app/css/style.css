@@ -261,6 +261,21 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
   border-color: #fff;
   box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.5);
 }
+/* Кнопка «ещё цвета» — пустой круг с плюсом */
+.mcolor.more {
+  background: transparent;
+  border-style: dashed;
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1;
+}
+.mcolor.more:hover { background: rgba(255, 255, 255, 0.08); }
+/* Скрытый ряд остальных цветов радуги */
+#markerColorsExtra {
+  padding-top: 9px;
+  margin-top: 2px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.14);
+}
 .col { display: flex; flex-direction: column; gap: 7px; }
 /* Кнопки панели маркеров: текст переносится, не раздувая панель */
 #markerPanel .col button {
