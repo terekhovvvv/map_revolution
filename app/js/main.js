@@ -1387,12 +1387,14 @@ function clearToolSelection() {
  * Перерисовать палитру пользовательских знаков из MarkerStore.symbols.
  * Знаки группируются по папке-источнику: каждая загруженная папка —
  * отдельный подраздел со своим названием (шрифт помельче).
+ * Встроенные знаки здесь не показываются — у них свой раздел выше.
  */
 function buildSymbolPalette() {
   const box = $('symbolPalette');
   box.innerHTML = '';
   const groups = new Map(); // имя папки → [знаки], порядок — как при добавлении
   for (const s of App.markers.symbols) {
+    if (s.builtin) continue;
     const g = s.group || 'Загруженные знаки';
     if (!groups.has(g)) groups.set(g, []);
     groups.get(g).push(s);
@@ -1411,39 +1413,74 @@ function buildSymbolPalette() {
   }
 }
 
-/** Кнопка своего знака в палитре: картинка, удаление «×», выбор для постановки. */
-function buildSymbolButton(s) {
+/**
+ * Кнопка своего/встроенного знака в палитре: картинка, выбор для постановки.
+ * deletable=false — без крестика удаления (встроенные знаки комплекта).
+ */
+function buildSymbolButton(s, deletable = true) {
   const btn = document.createElement('button');
   btn.className = 'msym' +
     (App.markerType === 'custom' && App.symbolKey === s.key ? ' active' : '');
+  btn.title = s.name;
   const img = document.createElement('img');
   img.src = s.dataUrl; img.alt = s.name;
-  const del = document.createElement('span');
-  del.className = 'msym-del';
-  del.textContent = '×';
-  del.addEventListener('click', ev => {
-    ev.stopPropagation();
-    const used = App.markers.markers.filter(m => m.symbol === s.key).length;
-    const msg = used > 0
-      ? `«${s.name}» используется в ${used} объектах на карте — удалить знак и эти объекты?`
-      : `Убрать «${s.name}» из палитры?`;
-    if (!confirm(msg)) return;
-    App.markers.removeSymbol(s.key);
-    if (App.symbolKey === s.key) { App.symbolKey = null; App.markerType = null; }
-    if (App.selectedMarker !== null && !App.markers.byId(App.selectedMarker)) hideMarkerPop();
-    buildSymbolPalette();
-    requestRender();
-  });
-  btn.append(img, del);
+  btn.appendChild(img);
+  if (deletable) {
+    const del = document.createElement('span');
+    del.className = 'msym-del';
+    del.textContent = '×';
+    del.addEventListener('click', ev => {
+      ev.stopPropagation();
+      const used = App.markers.markers.filter(m => m.symbol === s.key).length;
+      const msg = used > 0
+        ? `«${s.name}» используется в ${used} объектах на карте — удалить знак и эти объекты?`
+        : `Убрать «${s.name}» из палитры?`;
+      if (!confirm(msg)) return;
+      App.markers.removeSymbol(s.key);
+      if (App.symbolKey === s.key) { App.symbolKey = null; App.markerType = null; }
+      if (App.selectedMarker !== null && !App.markers.byId(App.selectedMarker)) hideMarkerPop();
+      buildSymbolPalette();
+      requestRender();
+    });
+    btn.appendChild(del);
+  }
   btn.addEventListener('click', () => {
     // Выбор своего знака: снимаем выделение с элементов и других знаков
     clearToolSelection();
     App.markerType = 'custom';
     App.symbolKey = s.key;
     buildSymbolPalette();
+    buildBuiltinPalette(); // перерисовать активную кнопку и во встроенном разделе
     toast(`${s.name}: кликните по карте, чтобы поставить знак`);
   });
   return btn;
+}
+
+/**
+ * Встроенные знаки комплекта (app/symbols/znaki_2, манифест builtin_symbols.js):
+ * добавляются в библиотеку один раз при старте, всегда доступны,
+ * не удаляются и не попадают в экспорт обстановки.
+ */
+function loadBuiltinSymbols() {
+  if (typeof BUILTIN_SYMBOLS === 'undefined') return;
+  for (const b of BUILTIN_SYMBOLS) {
+    if (App.markers.symbolByKey(b.key)) continue; // уже добавлен
+    const rec = App.markers.addSymbol(b.name, b.src, b.key, '');
+    if (rec) rec.builtin = true;
+  }
+  buildBuiltinPalette();
+}
+
+/** Палитра встроенных знаков: раздел «Условные обозначения» левой панели. */
+function buildBuiltinPalette() {
+  const sec = $('builtinSymSec');
+  const box = $('builtinPalette');
+  if (!sec || !box) return;
+  box.innerHTML = '';
+  const builtins = App.markers.symbols.filter(s => s.builtin);
+  if (!builtins.length) { sec.classList.add('hidden'); return; }
+  sec.classList.remove('hidden');
+  for (const s of builtins) box.appendChild(buildSymbolButton(s, false));
 }
 
 /* ─────────── Маркеры: UI ─────────── */
@@ -2190,6 +2227,7 @@ function init() {
   bindEvents();
   bindMarkerUI();
   bindMenuUI();
+  loadBuiltinSymbols();
   buildSymbolPalette();
   bindPagesUI();
   renderPageTabs();

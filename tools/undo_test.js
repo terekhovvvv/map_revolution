@@ -101,7 +101,7 @@ async function main() {
     // 1. Постановка знака → undo → redo
     await evalJs("document.getElementById('btnMarker').click()");
     await evalJs(`(() => {
-      if (!App.markers.symbols.length) {
+      if (!App.markers.symbols.some(s => !s.builtin)) {
         const c = document.createElement('canvas'); c.width = c.height = 32;
         const g = c.getContext('2d');
         g.fillStyle = '#b02030'; g.beginPath(); g.arc(16, 16, 13, 0, 7); g.fill();

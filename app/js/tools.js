@@ -256,16 +256,20 @@ class MarkerStore {
 
   /** Удалить знак из палитры вместе со всеми его установками на карте. */
   removeSymbol(key) {
+    const s = this.symbolByKey(key);
+    if (s && s.builtin) return; // встроенные знаки не удаляются
     this.symbols = this.symbols.filter(s => s.key !== key);
     this.markers = this.markers.filter(m => m.symbol !== key);
   }
 
   symbolsToJSON() {
-    return this.symbols.map(s => ({ key: s.key, name: s.name, dataUrl: s.dataUrl, group: s.group || '' }));
+    // встроенные знаки не сериализуем: они подгружаются из комплекта программы
+    return this.symbols.filter(s => !s.builtin)
+      .map(s => ({ key: s.key, name: s.name, dataUrl: s.dataUrl, group: s.group || '' }));
   }
-  /** Заменяет палитру содержимым файла; ключи сохраняются (на них ссылаются знаки). */
+  /** Заменяет палитру содержимым файла; встроенные знаки сохраняются. */
   symbolsFromJSON(arr) {
-    this.symbols = [];
+    this.symbols = this.symbols.filter(s => s.builtin);
     for (const s of arr) {
       if (typeof s.dataUrl !== 'string' || !s.dataUrl.startsWith('data:image/')) continue;
       const rec = this.addSymbol(

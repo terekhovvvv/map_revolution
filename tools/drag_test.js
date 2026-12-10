@@ -85,7 +85,7 @@ async function main() {
     // Свой знак из палитры «Доп. усл. обозначения» в (600, 400)
     // (встроенные типы «точка/штаб/…» упразднены — только текст и свои PNG)
     await evalJs(`(() => {
-      if (!App.markers.symbols.length) {
+      if (!App.markers.symbols.some(s => !s.builtin)) {
         const c = document.createElement('canvas'); c.width = c.height = 32;
         const g = c.getContext('2d');
         g.fillStyle = '#b02030'; g.beginPath(); g.arc(16, 16, 13, 0, 7); g.fill();
