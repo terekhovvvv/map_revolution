@@ -397,14 +397,14 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
   box-shadow: 0 3px 12px rgba(139, 160, 78, 0.4);
 }
 /* Строка поворота: метка, поле и кнопка строго в одну линию */
-#mpRotRow { display: flex; align-items: center; gap: 7px; }
+#mpRotRow { display: flex; align-items: center; gap: 6px; }
 #mpRotRow .mp-rot-label { white-space: nowrap; }
 #mpRotRow .mp-deg { color: var(--muted); }
-#mpRotReset { margin-left: auto; }
+#mpRotReset { margin-left: auto; padding: 6px 10px; font-size: 13px; }
 .popover .row { margin: 8px 0; display: flex; gap: 8px; align-items: center; }
 .popover label { display: flex; justify-content: space-between; width: 100%; gap: 8px; align-items: center; }
 .popover input[type="number"] { width: 100px; }
-#mpRotInput { width: 64px; text-align: right; }
+#mpRotInput { width: 54px; text-align: right; }
 .popover input[type="text"] { width: 100%; margin: 7px 0; }
 .popover textarea {
   width: 100%; margin: 7px 0; resize: vertical;
