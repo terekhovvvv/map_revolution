@@ -1373,11 +1373,25 @@ function showMarkerPop(m) {
   }
   const el = $('markerPop');
   el.classList.remove('hidden');
-  // Прижимаем поповер к границам экрана по его ФАКТИЧЕСКОМУ размеру:
-  // карточка своего знака выше (ползунок размера), у краёв карты не вылезает
+  // Прижимаем поповер к границам экрана по его ФАКТИЧЕСКОМУ размеру
+  // и ставим СБОКУ от рамки объекта, чтобы карточка не перекрывала
+  // редактируемый знак/фигуру
   const pw = el.offsetWidth, ph = el.offsetHeight;
-  el.style.left = Math.max(8, Math.min(window.innerWidth - pw - 8, s.x + 16)) + 'px';
-  el.style.top = Math.max(8, Math.min(window.innerHeight - ph - 8, s.y - 10)) + 'px';
+  let bx0, bx1, by0;
+  if (m.shape) {
+    const [p1, p2] = App.markers.shapeScreenPts(m);
+    bx0 = Math.min(p1.x, p2.x); bx1 = Math.max(p1.x, p2.x);
+    by0 = Math.min(p1.y, p2.y);
+  } else {
+    const r = m.type === 'custom' ? App.markers.customScreenSize(m) / 2
+      : m.type === 'text' ? 60 : 22;
+    bx0 = s.x - r; bx1 = s.x + r; by0 = s.y - r;
+  }
+  let left = bx1 + 24;                                   // справа от объекта
+  if (left + pw > window.innerWidth - 8)
+    left = bx0 - pw - 24;                                // не влезло — слева
+  el.style.left = Math.max(8, Math.min(window.innerWidth - pw - 8, left)) + 'px';
+  el.style.top = Math.max(8, Math.min(window.innerHeight - ph - 8, by0 - 6)) + 'px';
   const mps = App.cal.metersPerSquare;
   if (m.shape) {
     $('mpTitle').textContent = `${SHAPE_NAMES[m.shape]} #${m.id}`;
