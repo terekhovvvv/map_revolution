@@ -105,9 +105,19 @@ async function main() {
     await evalJs("document.querySelector('[data-color=\"black\"]').click()");
     await evalJs("document.querySelector('[data-shape=\"line\"]').click()");
     await drag(880, 620, 1300, 720);
-    // Обычный значок «Точка» поверх (красный) — проверка совместимости
+    // Обычный свой знак поверх (красный) — проверка совместимости
     await evalJs("document.querySelector('[data-color=\"red\"]').click()");
-    await evalJs("document.querySelector('[data-type=\"point\"]').click()");
+    await evalJs(`(() => {
+      if (!App.markers.symbols.length) {
+        const c = document.createElement('canvas'); c.width = c.height = 32;
+        const g = c.getContext('2d');
+        g.fillStyle = '#b02030'; g.beginPath(); g.arc(16, 16, 13, 0, 7); g.fill();
+        App.markers.addSymbol('Тестовый знак', c.toDataURL('image/png'), null, 'Тест');
+        buildSymbolPalette();
+      }
+    })()`);
+    await sleep(200);
+    await evalJs("document.querySelector('#symbolPalette .msym').click()");
     await click(760, 660);
 
     const state = await evalJs(

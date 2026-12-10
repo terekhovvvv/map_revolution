@@ -89,8 +89,18 @@ async function main() {
     await evalJs("document.getElementById('btnMarker').click()");
     await sleep(200);
 
-    // ── 1. Знак: клик → поповер → ручка есть ──
-    await evalJs("document.querySelector('[data-type=\"hq\"]').click()");
+    // ── 1. Свой знак: клик → поповер → ручка есть ──
+    await evalJs(`(() => {
+      if (!App.markers.symbols.length) {
+        const c = document.createElement('canvas'); c.width = c.height = 32;
+        const g = c.getContext('2d');
+        g.fillStyle = '#b02030'; g.beginPath(); g.arc(16, 16, 13, 0, 7); g.fill();
+        App.markers.addSymbol('Тестовый знак', c.toDataURL('image/png'), null, 'Тест');
+        buildSymbolPalette();
+      }
+    })()`);
+    await sleep(200);
+    await evalJs("document.querySelector('#symbolPalette .msym').click()");
     await click(700, 400);
     await click(700, 400); // клик по знаку → карточка
     await sleep(250);
@@ -150,6 +160,9 @@ async function main() {
       (await evalJs("App.markers.shapes[0].rot") || 0) === 0);
 
     // вращаем по-настоящему ~45°
+    // (Escape-отмена выше закрыла карточку кликом мимо фигуры — выделяем её снова)
+    await click(650, 548);
+    await sleep(250);
     const h3 = JSON.parse(await evalJs(
       "JSON.stringify(App.markers.rotationHandle(App.markers.shapes[0]))"));
     await rotateDrag(h3, h3.cx + 45, h3.cy - 45);

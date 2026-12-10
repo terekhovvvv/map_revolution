@@ -140,6 +140,17 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
   flex-wrap: wrap;
 }
 
+/* Тулбар и поиск — строго на одном уровне и одной высоты */
+#toolbar, #searchPanel { min-height: 62px; box-sizing: border-box; }
+#toolbar button, #searchPanel button {
+  height: 38px; padding-top: 0; padding-bottom: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+#searchInput { height: 38px; padding-top: 0; padding-bottom: 0; }
+
+/* Кнопки отмены/повтор — крупные стрелки */
+#btnUndo, #btnRedo { font-size: 22px; line-height: 1; padding-left: 14px; padding-right: 14px; }
+
 /* ─── Фирменная шапка в тулбаре ───────────────────────────── */
 #brand {
   font-family: var(--font-head);
@@ -266,6 +277,18 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
   margin-bottom: 10px;
 }
 .symbol-palette .hint { grid-column: 1 / -1; font-size: 12px; }
+
+/* Подразделы загруженных папок в «Доп. усл. обозначения»:
+   у каждой папки — своё имя (шрифт поменьше) и своя сетка знаков */
+#symbolPalette { display: flex; flex-direction: column; }
+.sym-group-title {
+  font-family: var(--font-head);
+  font-size: 11px; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.12em;
+  color: var(--muted);
+  margin: 8px 2px 5px;
+}
+.sym-group .symbol-palette { margin-bottom: 4px; }
 .msym {
   position: relative;
   display: flex; align-items: center; justify-content: center;

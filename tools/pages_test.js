@@ -92,7 +92,17 @@ async function main() {
     // ── 2. Обстановка на странице 1: знак + замер линейки ──
     await evalJs("document.getElementById('btnMarker').click()");
     await sleep(200);
-    await evalJs("document.querySelector('[data-type=\"hq\"]').click()");
+    await evalJs(`(() => {
+      if (!App.markers.symbols.length) {
+        const c = document.createElement('canvas'); c.width = c.height = 32;
+        const g = c.getContext('2d');
+        g.fillStyle = '#b02030'; g.beginPath(); g.arc(16, 16, 13, 0, 7); g.fill();
+        App.markers.addSymbol('Тестовый знак', c.toDataURL('image/png'), null, 'Тест');
+        buildSymbolPalette();
+      }
+    })()`);
+    await sleep(200);
+    await evalJs("document.querySelector('#symbolPalette .msym').click()");
     await click(700, 400);
     check('знак поставлен на стр.1', (await evalJs("App.markers.markers.length")) === 1);
     // id знаков нумеруются заново на каждой странице — различаем по координатам
@@ -116,6 +126,8 @@ async function main() {
       "document.querySelectorAll('#pageTabs .ptab-x').length")) === 2);
 
     // ── 4. Знак на чистом листе ──
+    // (инструмент после постановки на стр.1 сброшен — выбираем знак снова)
+    await evalJs("document.querySelector('#symbolPalette .msym').click()");
     await click(800, 500);
     check('знак поставлен на листе', (await evalJs("App.markers.markers.length")) === 1);
     const g2 = JSON.parse(await evalJs(
@@ -127,7 +139,7 @@ async function main() {
     await evalJs("switchPage(App.pages[0].id)");
     await sleep(300);
     check('на стр.1 свой знак', await evalJs(
-      `App.markers.markers.length === 1 && App.markers.markers[0].type === 'hq' && ` +
+      `App.markers.markers.length === 1 && App.markers.markers[0].type === 'custom' && ` +
       `Math.abs(App.markers.markers[0].X - ${g1.X}) < 1e-9 && ` +
       `Math.abs(App.markers.markers[0].Y - ${g1.Y}) < 1e-9`));
     check('на стр.1 сохранился замер', (await evalJs("App.ruler.saved.length")) === 1);
@@ -170,7 +182,7 @@ async function main() {
     check('импорт: вкладки перерисованы', (await evalJs(
       "document.querySelectorAll('#pageTabs .ptab').length")) === 2);
     check('импорт: знак стр.1 на месте', (await evalJs(
-      "App.markers.markers.length === 1 && App.markers.markers[0].type === 'hq'")));
+      "App.markers.markers.length === 1 && App.markers.markers[0].type === 'custom'")));
     await evalJs("switchPage(App.pages[1].id)");
     await sleep(300);
     check('импорт: знак листа на месте', await evalJs(

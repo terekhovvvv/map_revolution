@@ -100,6 +100,17 @@ async function main() {
 
     // 1. Постановка знака → undo → redo
     await evalJs("document.getElementById('btnMarker').click()");
+    await evalJs(`(() => {
+      if (!App.markers.symbols.length) {
+        const c = document.createElement('canvas'); c.width = c.height = 32;
+        const g = c.getContext('2d');
+        g.fillStyle = '#b02030'; g.beginPath(); g.arc(16, 16, 13, 0, 7); g.fill();
+        App.markers.addSymbol('Тестовый знак', c.toDataURL('image/png'), null, 'Тест');
+        buildSymbolPalette();
+      }
+    })()`);
+    await sleep(200);
+    await evalJs("document.querySelector('#symbolPalette .msym').click()");
     await click(700, 400);
     check('знак поставлен', (await counts()).m === 1);
     await key('z');
@@ -115,7 +126,7 @@ async function main() {
     check('undo: фигура убрана', (await counts()).s === 0);
 
     // 3. Перетаскивание знака → undo возвращает на место
-    await evalJs("document.querySelector('[data-type=\"point\"]').click()");
+    // (инструмент после постановки сбрасывается — перетаскивание работает и без выбора)
     const posBefore = await evalJs(
       "JSON.stringify({X: App.markers.markers[0].X, Y: App.markers.markers[0].Y})");
     const sp = JSON.parse(await evalJs(

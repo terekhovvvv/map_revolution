@@ -31,13 +31,14 @@ const App = {
 
   selectedMarker: null,        // id маркера/фигуры, открытого в поповере
   dragObj: null,               // {id, lastGrid, moved} — объект, который тащим мышью
-  markerType: 'point',
+  markerType: null,            // 'text'|'custom'|null — что ставится кликом (null — ЛКМ двигает карту)
   markerColor: 'red',
-  shapeType: null,             // 'line'|'rect'|'ellipse'|'triangle' или null (режим значков)
+  shapeType: null,             // 'line'|'rect'|'ellipse'|'triangle'|'arrow'|'pencil' или null
   symbolKey: null,             // ключ выбранного пользовательского знака (при markerType='custom')
   symbolSize: 500,             // размер нового своего знака, м (ширина на местности)
   drawingShape: null,          // {shape,X1,Y1,X2,Y2} — фигура в процессе протяжки
   rotating: null,              // {id,cx,cy,startAngle,objRot,pre,moved} — жест вращения
+  eraserBox: null,             // {x0,y0,x1,y1} — рамка множественного выделения ластика (экран)
   _histArmed: { label: true, size: true }, // одна запись в истории на сеанс правки
 
   // Страницы (вкладки как в draw.io): у каждой своя обстановка
@@ -168,6 +169,7 @@ function render() {
     App.markers.render(ctx, App.selectedMarker);
     drawShapePreview(ctx);
     drawEraserCursor(ctx);
+    drawEraserBox(ctx);
     drawRulerTooltip(ctx, hover);
   }
 }
@@ -813,12 +815,16 @@ function bindEvents() {
       drag = { startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false };
       cv.classList.add('dragging');
       cv.setPointerCapture(e.pointerId);
+    } else if (e.button === 0 && App.mode === 'eraser') {
+      // Ластик: начало рамки выделения (микроклик без сдвига = удаление одного объекта)
+      App.eraserBox = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY };
+      cv.setPointerCapture(e.pointerId);
     } else if (e.button === 0 && App.mode === 'marker' && App.cal.isReady) {
       // Ручка вращения выбранного объекта — приоритет над остальным
       if (App.selectedMarker !== null) {
         const sel = App.markers.byId(App.selectedMarker);
         const h = sel && App.markers.rotationHandle(sel);
-        if (h && Math.hypot(e.clientX - h.x, e.clientY - h.y) <= 9) {
+        if (h && Math.hypot(e.clientX - h.x, e.clientY - h.y) <= 13) {
           App.rotating = {
             id: sel.id, cx: h.cx, cy: h.cy,
             startAngle: Math.atan2(e.clientY - h.cy, e.clientX - h.cx),
@@ -846,6 +852,11 @@ function bindEvents() {
         } else {
           App.drawingShape = { shape: App.shapeType, X1: g.X, Y1: g.Y, X2: g.X, Y2: g.Y };
         }
+        cv.setPointerCapture(e.pointerId);
+      } else if (!App.markerType) {
+        // В палитре ничего не выбрано — ЛКМ двигает карту (как в режиме обзора)
+        drag = { startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false };
+        cv.classList.add('dragging');
         cv.setPointerCapture(e.pointerId);
       }
     }
@@ -875,6 +886,10 @@ function bindEvents() {
         App.drawingShape.X2 = g.X;
         App.drawingShape.Y2 = g.Y;
       }
+    } else if (App.eraserBox) {
+      // Ластик-рамка: доводим второй угол до курсора
+      App.eraserBox.x1 = e.clientX;
+      App.eraserBox.y1 = e.clientY;
     } else if (App.rotating) {
       // Вращение объекта за ручку: угол курсора относительно центра
       const r = App.rotating;
@@ -918,7 +933,7 @@ function bindEvents() {
   // курсор может оказаться над панелями (поповер, тулбар)
   window.addEventListener('mousemove', e => {
     if (e.target === cv) return; // над канвой уже обработано
-    if (drag || App.dragObj || App.drawingShape || App.rotating) onMouseMove(e);
+    if (drag || App.dragObj || App.drawingShape || App.rotating || App.eraserBox) onMouseMove(e);
   });
 
   const onMouseUp = e => {
@@ -927,6 +942,15 @@ function bindEvents() {
       const wasClick = !drag.moved && e.button === 0;
       drag = null;
       if (wasClick) handleClick(e);   // короткий клик без сдвига
+      return;
+    }
+    // Завершение рамки ластика: микроклик — один объект, протяжка — все в рамке
+    if (App.eraserBox) {
+      const b = App.eraserBox;
+      App.eraserBox = null;
+      if (Math.abs(b.x1 - b.x0) < 6 && Math.abs(b.y1 - b.y0) < 6) eraseAt(b.x1, b.y1);
+      else eraseInRect(b);
+      requestRender();
       return;
     }
     // Завершение вращения за ручку
@@ -960,6 +984,7 @@ function bindEvents() {
           History.push();
           App.markers.addPencil(App.markerColor, ds.pts);
           toast(`${SHAPE_NAMES.pencil} добавлен`);
+          clearToolSelection(); // элемент перестаёт быть активным — карту можно двигать ЛКМ
         }
         requestRender();
         return;
@@ -971,6 +996,7 @@ function bindEvents() {
           History.push();
           App.markers.addShape(ds.shape, App.markerColor, ds.X1, ds.Y1, ds.X2, ds.Y2);
           toast(`${SHAPE_NAMES[ds.shape]} ${ds.shape === 'line' ? 'добавлена' : 'добавлен'}`);
+          clearToolSelection(); // элемент перестаёт быть активным — карту можно двигать ЛКМ
         }
       }
       requestRender();
@@ -981,7 +1007,7 @@ function bindEvents() {
   cv.addEventListener('mouseup', onMouseUp);
   window.addEventListener('mouseup', e => {
     if (e.target === cv) return;
-    if (drag || App.dragObj || App.drawingShape || App.rotating) onMouseUp(e);
+    if (drag || App.dragObj || App.drawingShape || App.rotating || App.eraserBox) onMouseUp(e);
   });
 
   cv.addEventListener('mouseleave', () => {
@@ -1033,6 +1059,7 @@ function bindEvents() {
       else if (App.drawingShape) { App.drawingShape = null; requestRender(); }
       else if (App.mode === 'ruler') finishRuler();
       else if (App.dragObj) { App.dragObj = null; requestRender(); }
+      else if (App.eraserBox) { App.eraserBox = null; requestRender(); }
       else if (App.mode === 'eraser') setMode('pan');
       else hideMarkerPop();
     }
@@ -1122,6 +1149,63 @@ function drawEraserCursor(ctx) {
   ctx.restore();
 }
 
+/**
+ * Ластик-рамка (как выделение значков на рабочем столе Windows):
+ * удаляет все объекты, попавшие в протянутый прямоугольник.
+ * Знаки и текст — по центру; фигуры и ломаные — по пересечению рамок;
+ * замеры линейки — если хоть одна вершина внутри.
+ * @param {{x0:number,y0:number,x1:number,y1:number}} b — рамка в экранных координатах
+ */
+function eraseInRect(b) {
+  const x0 = Math.min(b.x0, b.x1), x1 = Math.max(b.x0, b.x1);
+  const y0 = Math.min(b.y0, b.y1), y1 = Math.max(b.y0, b.y1);
+  const inside = p => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1;
+  const gridToScr = g => {
+    const px = App.cal.gridToPixel(g.X, g.Y);
+    return App.vp.imageToScreen(px.x, px.y);
+  };
+  const ids = [];
+  for (const m of App.markers.markers) if (inside(App.markers.screenPos(m))) ids.push(m.id);
+  for (const s of App.markers.shapes) {
+    const [p1, p2] = App.markers.shapeScreenPts(s);
+    const rx0 = Math.min(p1.x, p2.x), rx1 = Math.max(p1.x, p2.x);
+    const ry0 = Math.min(p1.y, p2.y), ry1 = Math.max(p1.y, p2.y);
+    if (rx0 <= x1 && rx1 >= x0 && ry0 <= y1 && ry1 >= y0) ids.push(s.id);
+  }
+  const savedIds = [];
+  for (const m of App.ruler.saved)
+    if (m.points.some(g => inside(gridToScr(g)))) savedIds.push(m.id);
+  const activeHit = App.ruler.points.length > 0 &&
+    App.ruler.points.some(g => inside(gridToScr(g)));
+  const total = ids.length + savedIds.length + (activeHit ? 1 : 0);
+  if (!total) return;
+  History.push(); // вся группа — одна запись в истории (Ctrl+Z вернёт всё разом)
+  ids.forEach(id => App.markers.remove(id));
+  savedIds.forEach(id => App.ruler.removeSaved(id));
+  if (activeHit) App.ruler.clear();
+  if (App.selectedMarker !== null && !App.markers.byId(App.selectedMarker)) hideMarkerPop();
+  updateRulerInfo(null);
+  updateRulerPanel();
+  toast(`Удалено объектов: ${total}`);
+  requestRender();
+}
+
+/** Рамка множественного выделения ластика во время протяжки. */
+function drawEraserBox(ctx) {
+  const b = App.eraserBox;
+  if (!b) return;
+  const x = Math.min(b.x0, b.x1), y = Math.min(b.y0, b.y1);
+  const w = Math.abs(b.x1 - b.x0), h = Math.abs(b.y1 - b.y0);
+  ctx.save();
+  ctx.fillStyle = 'rgba(229, 72, 77, 0.10)';
+  ctx.fillRect(x, y, w, h);
+  ctx.setLineDash([6, 4]);
+  ctx.strokeStyle = 'rgba(229, 72, 77, 0.95)';
+  ctx.lineWidth = 1.8;
+  ctx.strokeRect(x, y, w, h);
+  ctx.restore();
+}
+
 /** Центральная обработка кликов по карте в зависимости от режима. */
 function handleClick(e) {
   const { vp, cal } = App;
@@ -1150,6 +1234,7 @@ function handleClick(e) {
       const hit = App.markers.hitTest(e.clientX, e.clientY);
       if (hit) { showMarkerPop(hit); return; }
       if (App.shapeType) return;  // фигуры ставятся протяжкой, а не кликом
+      if (!App.markerType) { hideMarkerPop(); return; } // ничего не выбрано — клик как в обзоре
       if (App.markerType === 'custom' && !App.symbolKey) return; // знак удалён из палитры
       if (!onImage) return;
       const g = cal.pixelToGrid(img.x, img.y);
@@ -1169,6 +1254,9 @@ function handleClick(e) {
         showMarkerPop(m); // сразу предлагаем ввести текст
       }
       requestRender();
+      // Знак после постановки перестаёт быть активным в меню:
+      // карту можно сразу двигать ЛКМ, следующий знак не «прилипает» к курсору
+      clearToolSelection();
       break;
     }
 
@@ -1198,54 +1286,75 @@ function initBaseMesh() {
 
 /* ─────────── Свои знаки (PNG): палитра ─────────── */
 
-/** Перерисовать палитру пользовательских знаков из MarkerStore.symbols. */
+/** Снять выбор инструмента в палитре (знак/фигура/свой знак) — ЛКМ снова двигает карту. */
+function clearToolSelection() {
+  App.markerType = null;
+  App.shapeType = null;
+  App.symbolKey = null;
+  $('markerPanel').querySelectorAll('.mtype, .msym').forEach(b => b.classList.remove('active'));
+}
+
+/**
+ * Перерисовать палитру пользовательских знаков из MarkerStore.symbols.
+ * Знаки группируются по папке-источнику: каждая загруженная папка —
+ * отдельный подраздел со своим названием (шрифт помельче).
+ */
 function buildSymbolPalette() {
   const box = $('symbolPalette');
   box.innerHTML = '';
-  if (App.markers.symbols.length === 0) {
-    const hint = document.createElement('div');
-    hint.className = 'hint';
-    hint.textContent = 'Пока пусто — добавьте свои PNG-обозначения.';
-    box.appendChild(hint);
-    return;
-  }
+  const groups = new Map(); // имя папки → [знаки], порядок — как при добавлении
   for (const s of App.markers.symbols) {
-    const btn = document.createElement('button');
-    btn.className = 'msym' +
-      (App.markerType === 'custom' && App.symbolKey === s.key ? ' active' : '');
-    btn.title = `${s.name} — клик по карте ставит знак`;
-    const img = document.createElement('img');
-    img.src = s.dataUrl; img.alt = s.name;
-    const del = document.createElement('span');
-    del.className = 'msym-del';
-    del.textContent = '×';
-    del.title = 'Убрать из палитры';
-    del.addEventListener('click', ev => {
-      ev.stopPropagation();
-      const used = App.markers.markers.filter(m => m.symbol === s.key).length;
-      const msg = used > 0
-        ? `«${s.name}» используется в ${used} объектах на карте — удалить знак и эти объекты?`
-        : `Убрать «${s.name}» из палитры?`;
-      if (!confirm(msg)) return;
-      App.markers.removeSymbol(s.key);
-      if (App.symbolKey === s.key) { App.symbolKey = null; App.markerType = 'point'; }
-      if (App.selectedMarker !== null && !App.markers.byId(App.selectedMarker)) hideMarkerPop();
-      buildSymbolPalette();
-      requestRender();
-    });
-    btn.append(img, del);
-    btn.addEventListener('click', () => {
-      // Выбор своего знака: снимаем выделение со значков/фигур
-      $('markerTypes').querySelectorAll('.mtype').forEach(b => b.classList.remove('active'));
-      $('shapeTypes').querySelectorAll('.mtype').forEach(b => b.classList.remove('active'));
-      App.shapeType = null;
-      App.markerType = 'custom';
-      App.symbolKey = s.key;
-      buildSymbolPalette();
-      toast(`${s.name}: кликните по карте, чтобы поставить знак`);
-    });
-    box.appendChild(btn);
+    const g = s.group || 'Загруженные знаки';
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(s);
   }
+  for (const [gname, syms] of groups) {
+    const sec = document.createElement('div');
+    sec.className = 'sym-group';
+    const title = document.createElement('div');
+    title.className = 'sym-group-title';
+    title.textContent = gname;
+    const grid = document.createElement('div');
+    grid.className = 'symbol-palette';
+    for (const s of syms) grid.appendChild(buildSymbolButton(s));
+    sec.append(title, grid);
+    box.appendChild(sec);
+  }
+}
+
+/** Кнопка своего знака в палитре: картинка, удаление «×», выбор для постановки. */
+function buildSymbolButton(s) {
+  const btn = document.createElement('button');
+  btn.className = 'msym' +
+    (App.markerType === 'custom' && App.symbolKey === s.key ? ' active' : '');
+  const img = document.createElement('img');
+  img.src = s.dataUrl; img.alt = s.name;
+  const del = document.createElement('span');
+  del.className = 'msym-del';
+  del.textContent = '×';
+  del.addEventListener('click', ev => {
+    ev.stopPropagation();
+    const used = App.markers.markers.filter(m => m.symbol === s.key).length;
+    const msg = used > 0
+      ? `«${s.name}» используется в ${used} объектах на карте — удалить знак и эти объекты?`
+      : `Убрать «${s.name}» из палитры?`;
+    if (!confirm(msg)) return;
+    App.markers.removeSymbol(s.key);
+    if (App.symbolKey === s.key) { App.symbolKey = null; App.markerType = null; }
+    if (App.selectedMarker !== null && !App.markers.byId(App.selectedMarker)) hideMarkerPop();
+    buildSymbolPalette();
+    requestRender();
+  });
+  btn.append(img, del);
+  btn.addEventListener('click', () => {
+    // Выбор своего знака: снимаем выделение с элементов и других знаков
+    clearToolSelection();
+    App.markerType = 'custom';
+    App.symbolKey = s.key;
+    buildSymbolPalette();
+    toast(`${s.name}: кликните по карте, чтобы поставить знак`);
+  });
+  return btn;
 }
 
 /* ─────────── Маркеры: UI ─────────── */
@@ -1348,35 +1457,26 @@ function bindMenuUI() {
 }
 
 function bindMarkerUI() {
-  $('markerTypes').querySelectorAll('.mtype').forEach(btn =>
-    btn.addEventListener('click', () => {
-      $('markerTypes').querySelectorAll('.mtype').forEach(b => b.classList.remove('active'));
-      $('shapeTypes').querySelectorAll('.mtype').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      App.markerType = btn.dataset.type;
-      App.shapeType = null;          // выбор значка отключает режим фигур
-      App.symbolKey = null;
-      buildSymbolPalette();
-    }));
-
-  // Фигуры: выбор фигуры отключает режим значков (рисуется протяжкой ЛКМ)
+  // Элементы: текст (data-type) ставится кликом, фигуры и карандаш
+  // (data-shape) рисуются протяжкой ЛКМ — всё в одной палитре
   $('shapeTypes').querySelectorAll('.mtype').forEach(btn =>
     btn.addEventListener('click', () => {
-      $('shapeTypes').querySelectorAll('.mtype').forEach(b => b.classList.remove('active'));
-      $('markerTypes').querySelectorAll('.mtype').forEach(b => b.classList.remove('active'));
+      clearToolSelection();
       btn.classList.add('active');
-      App.shapeType = btn.dataset.shape;
-      App.symbolKey = null;
+      if (btn.dataset.type) {
+        App.markerType = btn.dataset.type;
+      } else {
+        App.shapeType = btn.dataset.shape;
+        toast(`${SHAPE_NAMES[App.shapeType]}: нажмите ЛКМ на карте и протяните`);
+      }
       buildSymbolPalette();
-      toast(`${SHAPE_NAMES[App.shapeType]}: нажмите ЛКМ на карте и протяните`);
     }));
 
-  /* ─── Свои знаки (PNG) ─── */
+  /* ─── Доп. усл. обозначения (PNG): загрузка папкой ─── */
 
-  // Загрузка: отдельные файлы или папка целиком (как библиотеки в draw.io)
-  $('btnAddSymbols').addEventListener('click', () => $('symbolsInput').click());
+  // Папка целиком; каждая загруженная папка — отдельный подраздел палитры
   $('btnAddSymbolsDir').addEventListener('click', () => $('symbolsDirInput').click());
-  const onSymbolFiles = async e => {
+  $('symbolsDirInput').addEventListener('change', async e => {
     const files = [...e.target.files].filter(f =>
       f.type === 'image/png' || /\.png$/i.test(f.name));
     e.target.value = '';
@@ -1386,14 +1486,15 @@ function bindMarkerUI() {
       const dataUrl = await f.arrayBuffer().then(buf =>
         'data:image/png;base64,' + btoa(
           new Uint8Array(buf).reduce((s, b) => s + String.fromCharCode(b), '')));
-      App.markers.addSymbol(f.name.replace(/\.png$/i, ''), dataUrl);
+      // имя подраздела = имя загруженной папки («znaki2/пехота/t.png» → «znaki2»)
+      const rel = f.webkitRelativePath || f.name;
+      const group = rel.includes('/') ? rel.split('/')[0] : 'Загруженные знаки';
+      App.markers.addSymbol(f.name.replace(/\.png$/i, ''), dataUrl, null, group);
       added++;
     }
     buildSymbolPalette();
     toast(`Добавлено своих знаков: ${added}`);
-  };
-  $('symbolsInput').addEventListener('change', onSymbolFiles);
-  $('symbolsDirInput').addEventListener('change', onSymbolFiles);
+  });
 
   // Ползунок размера для новых знаков
   $('symbolSize').addEventListener('input', () => {

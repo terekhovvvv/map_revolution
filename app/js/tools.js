@@ -230,12 +230,13 @@ class MarkerStore {
 
   /**
    * Добавить PNG-знак в палитру.
+   * @param {string} group — имя папки-источника (подраздел палитры); '' — без группы
    * @returns {object|null} запись знака (с key) или null при ошибке
    */
-  addSymbol(name, dataUrl, key = null) {
+  addSymbol(name, dataUrl, key = null, group = '') {
     const s = {
       key: key || 'sym' + this._nextSymId++,
-      name, dataUrl, img: new Image(), w: 0, h: 0
+      name, dataUrl, group, img: new Image(), w: 0, h: 0
     };
     s.img.onload = () => {
       s.w = s.img.naturalWidth; s.h = s.img.naturalHeight;
@@ -255,7 +256,7 @@ class MarkerStore {
   }
 
   symbolsToJSON() {
-    return this.symbols.map(s => ({ key: s.key, name: s.name, dataUrl: s.dataUrl }));
+    return this.symbols.map(s => ({ key: s.key, name: s.name, dataUrl: s.dataUrl, group: s.group || '' }));
   }
   /** Заменяет палитру содержимым файла; ключи сохраняются (на них ссылаются знаки). */
   symbolsFromJSON(arr) {
@@ -264,7 +265,8 @@ class MarkerStore {
       if (typeof s.dataUrl !== 'string' || !s.dataUrl.startsWith('data:image/')) continue;
       const rec = this.addSymbol(
         typeof s.name === 'string' && s.name ? s.name : 'Знак', s.dataUrl,
-        typeof s.key === 'string' && s.key ? s.key : null);
+        typeof s.key === 'string' && s.key ? s.key : null,
+        typeof s.group === 'string' ? s.group : '');
       const m = rec.key.match(/^sym(\d+)$/);
       if (m) this._nextSymId = Math.max(this._nextSymId, +m[1] + 1);
     }
@@ -569,16 +571,19 @@ class MarkerStore {
         MarkerStore._drawLabelPill(ctx, m.label, p.x, p.y + labelDy);
       }
 
-      // Рамка выбранного знака
+      // Рамка выбранного знака: яркая — тёмная подложка + золотой пунктир
       if (m.id === selectedId) {
-        ctx.setLineDash([4, 3]);
-        ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6;
-        ctx.beginPath(); ctx.arc(p.x, p.y, selR, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(p.x, p.y, selR, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(15,20,26,0.9)'; ctx.lineWidth = 5.5; ctx.stroke();
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath(); ctx.arc(p.x, p.y, selR, 0, Math.PI * 2);
+        ctx.strokeStyle = '#ffd54a'; ctx.lineWidth = 2.6; ctx.stroke();
         ctx.setLineDash([]);
       }
     }
 
-    // Ручка вращения у выбранного объекта (тянуть мышью)
+    // Ручка вращения у выбранного объекта (тянуть мышью):
+    // крупная золотая ручка с тёмной обводкой — заметна на любом фоне
     if (selectedId != null) {
       const sel = this.byId(selectedId);
       const h = sel && this.rotationHandle(sel);
@@ -589,11 +594,18 @@ class MarkerStore {
         ctx.beginPath();
         ctx.moveTo(h.cx + (h.x - h.cx) * k, h.cy + (h.y - h.cy) * k);
         ctx.lineTo(h.x, h.y);
-        ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 1.6; ctx.stroke();
+        ctx.strokeStyle = 'rgba(15,20,26,0.9)'; ctx.lineWidth = 4.5; ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(h.cx + (h.x - h.cx) * k, h.cy + (h.y - h.cy) * k);
+        ctx.lineTo(h.x, h.y);
+        ctx.strokeStyle = '#ffd54a'; ctx.lineWidth = 2.4; ctx.stroke();
         // сама ручка
-        ctx.beginPath(); ctx.arc(h.x, h.y, 6, 0, Math.PI * 2);
-        ctx.fillStyle = '#1a1a1a'; ctx.fill();
-        ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.beginPath(); ctx.arc(h.x, h.y, 8, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffd54a'; ctx.fill();
+        ctx.strokeStyle = 'rgba(15,20,26,0.95)'; ctx.lineWidth = 2.6; ctx.stroke();
+        // стрелочка «вращения» внутри ручки
+        ctx.beginPath(); ctx.arc(h.x, h.y, 4, -2.4, 1.2);
+        ctx.strokeStyle = 'rgba(15,20,26,0.95)'; ctx.lineWidth = 1.6; ctx.stroke();
         ctx.restore();
       }
     }
@@ -662,8 +674,11 @@ class MarkerStore {
         minx = Math.min(minx, p.x); maxx = Math.max(maxx, p.x);
         miny = Math.min(miny, p.y); maxy = Math.max(maxy, p.y);
       }
-      ctx.setLineDash([4, 3]);
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6;
+      // тёмная подложка + золотой пунктир — рамку видно на любом фоне
+      ctx.strokeStyle = 'rgba(15,20,26,0.9)'; ctx.lineWidth = 5.5;
+      ctx.strokeRect(minx - 6, miny - 6, maxx - minx + 12, maxy - miny + 12);
+      ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = '#ffd54a'; ctx.lineWidth = 2.6;
       ctx.strokeRect(minx - 6, miny - 6, maxx - minx + 12, maxy - miny + 12);
       ctx.setLineDash([]);
     }
@@ -760,10 +775,12 @@ class MarkerStore {
       }
     }
 
-    // Рамка выбранной фигуры
+    // Рамка выбранной фигуры: тёмная подложка + золотой пунктир
     if (selected) {
-      ctx.setLineDash([4, 3]);
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6;
+      ctx.strokeStyle = 'rgba(15,20,26,0.9)'; ctx.lineWidth = 5.5;
+      ctx.strokeRect(minx - 6, miny - 6, w + 12, h + 12);
+      ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = '#ffd54a'; ctx.lineWidth = 2.6;
       ctx.strokeRect(minx - 6, miny - 6, w + 12, h + 12);
       ctx.setLineDash([]);
     }

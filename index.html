@@ -17,8 +17,8 @@
   <span class="sep"></span>
   <button id="btnPan"    class="active" title="Режим обзора: панорамирование карты (ЛКМ/СКМ)">✋ Обзор</button>
   <button id="btnRuler"  title="Линейка: измерение расстояний ломаной линией">📏 Линейка</button>
-  <button id="btnMarker" title="Установка условных обозначений">📍 Маркеры</button>
-  <button id="btnEraser" title="Ластик: клик по объекту удаляет его целиком — знак, фигуру или замер линейки">🧽 Ластик</button>
+  <button id="btnMarker" title="Установка условных обозначений">📍 Усл. обозначения</button>
+  <button id="btnEraser" title="Ластик: клик по объекту или рамка протяжкой — удалить несколько разом">🧽 Ластик</button>
   <span class="sep"></span>
   <button id="btnUndo" title="Отменить последнее действие (Ctrl+Z)" disabled>↶</button>
   <button id="btnRedo" title="Повторить отменённое действие (Ctrl+Y)" disabled>↷</button>
@@ -26,7 +26,7 @@
   <button id="btnFit" title="Показать всю карту целиком">⤢ Вся карта</button>
   <button id="btnGrid" title="Расчётная сетка поверх скана — для визуальной проверки привязки">▦ Сетка</button>
   <span class="sep"></span>
-  <button id="btnHelp" title="Инструкция по работе с программой">❓ Справка</button>
+  <button id="btnHelp" title="Инструкция по работе с программой">❓</button>
 </div>
 
 <!-- ═══════════ Поиск по координатам / квадратам / названиям ═══════════ -->
@@ -37,51 +37,46 @@
 </div>
 <div id="searchResults" class="panel hidden"></div>
 
-<!-- ═══════════ Палитра маркеров (левая панель) ═══════════ -->
+<!-- ═══════════ Палитра условных обозначений (левая панель) ═══════════ -->
 <div id="markerPanel" class="panel hidden">
-  <div class="panel-title">Условные знаки</div>
-  <div id="markerTypes" class="marker-types">
-    <button data-type="point"    class="mtype active" title="Точка / ориентир">●<span>Точка</span></button>
-    <button data-type="hq"       class="mtype" title="Штаб / база">⚑<span>Штаб</span></button>
-    <button data-type="vehicle"  class="mtype" title="Техника">▣<span>Техника</span></button>
-    <button data-type="obstacle" class="mtype" title="Препятствие">▲<span>Препят.</span></button>
-    <button data-type="obs"      class="mtype" title="Наблюдательный пункт">◉<span>НП</span></button>
-    <button data-type="text"     class="mtype" title="Текстовая метка: клик по карте → ввод текста, размер в метрах">T<span>Текст</span></button>
+  <div class="panel-title">Цвет</div>
+  <div id="markerColors" class="marker-colors">
+    <button data-color="red"   class="mcolor active" style="--c:#e5484d"></button>
+    <button data-color="blue"  class="mcolor" style="--c:#3a86ff"></button>
+    <button data-color="green" class="mcolor" style="--c:#2f9e44"></button>
+    <button data-color="black" class="mcolor" style="--c:#222222"></button>
   </div>
-  <div class="panel-title">Фигуры</div>
+  <div class="panel-title">Элементы</div>
   <div id="shapeTypes" class="marker-types">
-    <button data-shape="line"     class="mtype" title="Прямая линия — нажать ЛКМ и протянуть">╱<span>Линия</span></button>
-    <button data-shape="rect"     class="mtype" title="Прямоугольник — нажать ЛКМ и протянуть">▭<span>Прямоуг.</span></button>
-    <button data-shape="ellipse"  class="mtype" title="Эллипс / окружность — нажать ЛКМ и протянуть">◯<span>Эллипс</span></button>
-    <button data-shape="triangle" class="mtype" title="Треугольник — нажать ЛКМ и протянуть">△<span>Треуг.</span></button>
-    <button data-shape="arrow"    class="mtype" title="Стрелка — нажать ЛКМ и протянуть от начала к острию">➜<span>Стрелка</span></button>
-    <button data-shape="pencil"   class="mtype" title="Карандаш — рисование от руки с зажатой ЛКМ">✏<span>Карандаш</span></button>
+    <button data-type="text"     class="mtype">T<span>Текст</span></button>
+    <button data-shape="line"     class="mtype">╱<span>Линия</span></button>
+    <button data-shape="rect"     class="mtype">▭<span>Прямоуг.</span></button>
+    <button data-shape="ellipse"  class="mtype">◯<span>Эллипс</span></button>
+    <button data-shape="triangle" class="mtype">△<span>Треуг.</span></button>
+    <button data-shape="arrow"    class="mtype">➜<span>Стрелка</span></button>
+    <button data-shape="pencil"   class="mtype">✏<span>Карандаш</span></button>
   </div>
-  <div class="hint">Фигуры рисуются протяжкой ЛКМ, карандаш — от руки с зажатой ЛКМ; цвет — из палитры ниже. Esc / ПКМ — отменить рисование.</div>
-  <div class="panel-title">Свои знаки</div>
-  <div id="symbolPalette" class="symbol-palette">
-    <div class="hint" id="symbolEmpty">Пока пусто — добавьте свои PNG-обозначения.</div>
+  <!-- Встроенный раздел «Условные обозначения»: наполняется знаками
+       из папки znaki_2 (будет добавлен позже), пока скрыт -->
+  <div id="builtinSymSec" class="hidden">
+    <div class="panel-title">Условные обозначения</div>
+    <div id="builtinPalette" class="symbol-palette"></div>
   </div>
+  <div class="panel-title">Доп. усл. обозначения</div>
   <div class="col">
-    <button id="btnAddSymbols" title="Открыть проводник и выбрать один или несколько PNG-файлов">🖼 Добавить PNG-файлы…</button>
-    <button id="btnAddSymbolsDir" title="Открыть проводник и выбрать папку — все PNG из неё попадут в палитру">📁 Добавить папку с PNG…</button>
+    <button id="btnAddSymbolsDir">📁 Загрузить обозначения</button>
   </div>
+  <!-- Знаки, загруженные пользователем: подраздел на каждую папку -->
+  <div id="symbolPalette"></div>
   <div class="size-row">
     <span>Размер:</span>
     <input type="range" id="symbolSize" min="100" max="2000" step="50" value="500">
     <b id="symbolSizeVal">500 м</b>
   </div>
-  <div class="panel-title">Цвет</div>
-  <div id="markerColors" class="marker-colors">
-    <button data-color="red"   class="mcolor active" style="--c:#e5484d" title="Красный"></button>
-    <button data-color="blue"  class="mcolor" style="--c:#3a86ff" title="Синий"></button>
-    <button data-color="green" class="mcolor" style="--c:#2f9e44" title="Зелёный"></button>
-    <button data-color="black" class="mcolor" style="--c:#222222" title="Чёрный"></button>
-  </div>
   <div class="panel-title">Обстановка</div>
   <div class="col">
-    <button id="btnExportMarkers">💾 Сохранить в JSON</button>
-    <button id="btnImportMarkers">📂 Загрузить из JSON</button>
+    <button id="btnExportMarkers">💾 Сохранить</button>
+    <button id="btnImportMarkers">📂 Загрузить</button>
     <button id="btnClearMarkers" class="danger">🗑 Удалить все знаки</button>
   </div>
 </div>
@@ -134,9 +129,8 @@
   </div>
 </div>
 
-<!-- Скрытые input для импорта обстановки и своих знаков -->
+<!-- Скрытые input для импорта обстановки и своих знаков (папкой) -->
 <input type="file" id="importInput" accept="application/json,.json" hidden>
-<input type="file" id="symbolsInput" accept="image/png" multiple hidden>
 <input type="file" id="symbolsDirInput" accept="image/png" multiple webkitdirectory hidden>
 
 <!-- ═══════════ Главное меню (показывается при запуске) ═══════════ -->
@@ -172,13 +166,13 @@
       <div class="help-sec">📏 Линейка</div>
       <div class="help-item">«📏 Линейка» → ЛКМ ставит вершины ломаной. Показываются длина сегмента, суммарное расстояние и дирекционный угол. Завершение: двойной клик / Esc / ПКМ. Завершённый замер остаётся на карте — следующий замер его не стирает; убрать можно ластиком или кнопкой «Очистить замеры».</div>
 
-      <div class="help-sec">📍 Условные знаки</div>
-      <div class="help-item">«📍 Маркеры» → выбрать знак и цвет → клик по карте. Знак можно сразу перетащить ЛКМ, клик по знаку — подпись, координаты, поворот, удаление. Обстановку можно сохранить в JSON и загрузить обратно.</div>
+      <div class="help-sec">📍 Условные обозначения</div>
+      <div class="help-item">«📍 Усл. обозначения» → выбрать цвет и знак → клик по карте. После постановки знак в меню сбрасывается — можно сразу двигать карту ЛКМ; чтобы поставить следующий, выберите знак снова. Клик по поставленному знаку — подпись, координаты, поворот, удаление; знак можно сразу перетащить ЛКМ. Обстановку можно сохранить в файл и загрузить обратно.</div>
       <div class="help-item">Текст: клик по карте → ввод текста в карточке (Enter — новая строка) — на карте отображается сам текст. Размер задаётся ползунком в метрах и привязан к масштабу карты — при зуме текст растёт вместе с местностью. Чёрную обводку можно отключить в карточке текста.</div>
-      <div class="help-item">Фигуры (линия, прямоугольник, эллипс, треугольник, стрелка) рисуются протяжкой: выбрать фигуру и цвет → нажать ЛКМ на карте и протянуть → отпустить. Карандаш рисует от руки с зажатой ЛКМ. Клик по фигуре — подпись, перемещение, удаление.</div>
+      <div class="help-item">Элементы (линия, прямоугольник, эллипс, треугольник, стрелка) рисуются протяжкой: выбрать элемент и цвет → нажать ЛКМ на карте и протянуть → отпустить. Карандаш рисует от руки с зажатой ЛКМ. Клик по фигуре — подпись, перемещение, удаление.</div>
       <div class="help-item">Поворот: выберите объект и тяните круглую ручку над ним — объект вращается на 360°. Точный угол задаётся и сбрасывается в карточке объекта.</div>
-      <div class="help-item">«🧽 Ластик» (верхняя панель) — клик по любому объекту удаляет его целиком: условный знак, фигуру или замер линейки. Удобно для быстрой расчистки обстановки.</div>
-      <div class="help-item">Свои знаки: «🖼 Добавить PNG-файлы…» или «📁 Добавить папку с PNG…» — выбранные картинки появятся в палитре. Клик по значку в палитре → клик по карте ставит знак. Размер задаётся ползунком (в метрах на местности) и меняется у уже поставленного знака в его карточке.</div>
+      <div class="help-item">«🧽 Ластик» (верхняя панель) — клик по объекту удаляет его целиком: условный знак, фигуру или замер линейки. Протяжка ЛКМ рисует рамку — удаляются все объекты, попавшие в неё (как выделение на рабочем столе Windows).</div>
+      <div class="help-item">Доп. усл. обозначения: «📁 Загрузить обозначения» — выберите папку с PNG-файлами. Каждая загруженная папка становится отдельным подразделом палитры со своими знаками. Клик по значку в палитре → клик по карте ставит знак. Размер задаётся ползунком (в метрах на местности) и меняется у уже поставленного знака в его карточке.</div>
 
       <div class="help-sec">↶ Отмена и повтор</div>
       <div class="help-item">Ctrl+Z или «↶» — отменить последнее действие, Ctrl+Y или «↷» — повторить. Кнопки — на верхней панели; история хранится до 50 шагов и сбрасывается при переключении страницы.</div>

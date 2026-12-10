@@ -113,6 +113,8 @@ async function main() {
     })()`));
     console.log('точка вне сетки:', JSON.stringify(outside));
     if (!outside) throw new Error('не нашли точку вне сетки на скане');
+    // инструмент после постановки первого текста сброшен — выбираем «Текст» снова
+    await evalJs("document.querySelector('[data-type=\"text\"]').click()");
     await click(outside.sx, outside.sy);
     await sleep(250);
     const texts = JSON.parse(await evalJs(
@@ -135,8 +137,18 @@ async function main() {
       "App.markers.markers.find(m => m.label === 'за сеткой').outline === false"));
     await evalJs("document.getElementById('mpClose').click()");
 
-    // 3. Знак с многострочной подписью (карточка открывается кликом по знаку)
-    await evalJs("document.querySelector('[data-type=\"point\"]').click()");
+    // 3. Свой знак с многострочной подписью (карточка открывается кликом по знаку)
+    await evalJs(`(() => {
+      if (!App.markers.symbols.length) {
+        const c = document.createElement('canvas'); c.width = c.height = 32;
+        const g = c.getContext('2d');
+        g.fillStyle = '#b02030'; g.beginPath(); g.arc(16, 16, 13, 0, 7); g.fill();
+        App.markers.addSymbol('Тестовый знак', c.toDataURL('image/png'), null, 'Тест');
+        buildSymbolPalette();
+      }
+    })()`);
+    await sleep(200);
+    await evalJs("document.querySelector('#symbolPalette .msym').click()");
     await click(800, 550);
     await sleep(200);
     await click(800, 550);
