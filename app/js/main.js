@@ -38,6 +38,7 @@ const App = {
   symbolSize: 500,             // размер нового своего знака, м (ширина на местности)
   drawingShape: null,          // {shape,X1,Y1,X2,Y2} — фигура в процессе протяжки
   rotating: null,              // {id,cx,cy,startAngle,objRot,pre,moved} — жест вращения
+  resizing: null,              // {id,handle,orig,pre,moved} — жест растягивания рамки фигуры
   eraserBox: null,             // {x0,y0,x1,y1} — рамка множественного выделения ластика (экран)
   _histArmed: { label: true, size: true, rot: true }, // одна запись в истории на сеанс правки
 
@@ -113,6 +114,13 @@ function snailSectorBounds(X, Y, S) {
 function fmtSquareSnail(X, Y) {
   return `${pad2(Math.floor(X))}${pad2(Math.floor(Y))}${snailSector(X, Y)}`;
 }
+
+/** Курсоры над ручками рамки фигуры по id ручки. */
+const RESIZE_CURSORS = {
+  n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize',
+  nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize',
+  p1: 'move', p2: 'move'
+};
 
 /* ─────────── Цикл отрисовки ─────────── */
 
@@ -829,6 +837,19 @@ function bindEvents() {
           cv.setPointerCapture(e.pointerId);
           return;
         }
+        // Ручки размера по рамке выбранной фигуры — растягивание/сжатие
+        const rh = sel && App.markers.resizeHandles(sel)
+          .find(hh => Math.hypot(e.clientX - hh.x, e.clientY - hh.y) <= 8);
+        if (rh) {
+          App.resizing = {
+            id: sel.id, handle: rh.id, pre: History.snapshot(), moved: false,
+            orig: sel.shape === 'pencil'
+              ? { pts: sel.pts.map(p => ({ ...p })) }
+              : { X1: sel.X1, Y1: sel.Y1, X2: sel.X2, Y2: sel.Y2 }
+          };
+          cv.setPointerCapture(e.pointerId);
+          return;
+        }
       }
       // Сначала — захват существующего знака/фигуры для перетаскивания:
       // короткий клик (без сдвига) откроет карточку, сдвиг — переместит объект.
@@ -888,6 +909,23 @@ function bindEvents() {
       // Ластик-рамка: доводим второй угол до курсора
       App.eraserBox.x1 = e.clientX;
       App.eraserBox.y1 = e.clientY;
+    } else if (App.resizing) {
+      // Растягивание фигуры за ручку рамки: курсор → локальная
+      // (неповёрнутая) система фигуры → координаты сетки
+      const rz = App.resizing;
+      const s = App.markers.byId(rz.id);
+      if (s) {
+        const c = App.markers.rotCenter(s);
+        let px = e.clientX, py = e.clientY;
+        if (s.rot) {
+          const q = MarkerStore._rotPt(px, py, c.x, c.y, -s.rot);
+          px = q.x; py = q.y;
+        }
+        const img = App.vp.screenToImage(px, py);
+        const g = App.cal.pixelToGrid(img.x, img.y);
+        App.markers.resizeShape(s, rz.handle, g, rz.orig);
+        rz.moved = true;
+      }
     } else if (App.rotating) {
       // Вращение объекта за ручку: угол курсора относительно центра
       const r = App.rotating;
@@ -922,14 +960,16 @@ function bindEvents() {
       }
     }
 
-    // Курсор над ручкой вращения выбранного объекта (когда нет активного жеста)
+    // Курсор над ручками выбранной фигуры (когда нет активного жеста)
     const idle = !drag && !App.dragObj && !App.drawingShape && !App.rotating &&
-                 !App.eraserBox;
+                 !App.eraserBox && !App.resizing;
     if (idle && App.selectedMarker !== null &&
         (App.mode === 'marker' || App.mode === 'pan')) {
       const sel = App.markers.byId(App.selectedMarker);
-      let cur = '';
-      if (sel && !sel.locked) {
+      const hh = sel && App.markers.resizeHandles(sel)
+        .find(h => Math.hypot(e.clientX - h.x, e.clientY - h.y) <= 8);
+      let cur = hh ? RESIZE_CURSORS[hh.id] : '';
+      if (!hh && sel && !sel.locked) {
         const rh = App.markers.rotationHandle(sel);
         if (rh && Math.hypot(e.clientX - rh.x, e.clientY - rh.y) <= 13) cur = 'grab';
       }
@@ -947,7 +987,7 @@ function bindEvents() {
   // курсор может оказаться над панелями (поповер, тулбар)
   window.addEventListener('mousemove', e => {
     if (e.target === cv) return; // над канвой уже обработано
-    if (drag || App.dragObj || App.drawingShape || App.rotating || App.eraserBox) onMouseMove(e);
+    if (drag || App.dragObj || App.drawingShape || App.rotating || App.eraserBox || App.resizing) onMouseMove(e);
   });
 
   const onMouseUp = e => {
@@ -972,6 +1012,14 @@ function bindEvents() {
       const r = App.rotating;
       App.rotating = null;
       if (r.moved) History.push(r.pre); // вращение — одна запись в истории
+      requestRender();
+      return;
+    }
+    // Завершение растягивания рамки фигуры
+    if (App.resizing) {
+      const rz = App.resizing;
+      App.resizing = null;
+      if (rz.moved) History.push(rz.pre); // растягивание — одна запись в истории
       requestRender();
       return;
     }
@@ -1021,7 +1069,7 @@ function bindEvents() {
   cv.addEventListener('mouseup', onMouseUp);
   window.addEventListener('mouseup', e => {
     if (e.target === cv) return;
-    if (drag || App.dragObj || App.drawingShape || App.rotating || App.eraserBox) onMouseUp(e);
+    if (drag || App.dragObj || App.drawingShape || App.rotating || App.eraserBox || App.resizing) onMouseUp(e);
   });
 
   cv.addEventListener('mouseleave', () => {
@@ -1080,6 +1128,17 @@ function bindEvents() {
         const m = App.markers.byId(App.rotating.id);
         if (m) m.rot = App.rotating.objRot;
         App.rotating = null;
+        requestRender();
+      }
+      else if (App.resizing) {
+        // отмена растягивания — вернуть исходную геометрию
+        const rz = App.resizing;
+        App.resizing = null;
+        const s = App.markers.byId(rz.id);
+        if (s) {
+          if (s.shape === 'pencil') s.pts = rz.orig.pts;
+          else { s.X1 = rz.orig.X1; s.Y1 = rz.orig.Y1; s.X2 = rz.orig.X2; s.Y2 = rz.orig.Y2; }
+        }
         requestRender();
       }
       else if (App.drawingShape) { App.drawingShape = null; requestRender(); }
@@ -1547,12 +1606,6 @@ function bindMarkerUI() {
     }
     buildSymbolPalette();
     toast(`Добавлено своих знаков: ${added}`);
-  });
-
-  // Ползунок размера для новых знаков
-  $('symbolSize').addEventListener('input', () => {
-    App.symbolSize = +$('symbolSize').value;
-    $('symbolSizeVal').textContent = App.symbolSize + ' м';
   });
 
   // Ползунок размера в поповере — меняет выбранный знак или текстовую метку.
