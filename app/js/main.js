@@ -38,8 +38,9 @@ const App = {
   symbolSize: 500,             // размер нового своего знака, м (ширина на местности)
   drawingShape: null,          // {shape,X1,Y1,X2,Y2} — фигура в процессе протяжки
   rotating: null,              // {id,cx,cy,startAngle,objRot,pre,moved} — жест вращения
+  resizing: null,              // {id,handle,orig,pre,moved} — жест растягивания рамки фигуры
   eraserBox: null,             // {x0,y0,x1,y1} — рамка множественного выделения ластика (экран)
-  _histArmed: { label: true, size: true }, // одна запись в истории на сеанс правки
+  _histArmed: { label: true, size: true, rot: true }, // одна запись в истории на сеанс правки
 
   // Страницы (вкладки как в draw.io): у каждой своя обстановка
   pages: [{ id: 1, name: 'Карта', kind: 'map' }], // kind: 'map' | 'blank'
@@ -74,11 +75,6 @@ function fmtCoord(v, mps) {
   let m = Math.round((v - km) * mps);
   if (m >= mps) { km += 1; m -= mps; }          // округление на границе квадрата
   return `${pad2(km)} ${String(m).padStart(3, '0')}`;
-}
-
-/** Угол поворота в градусах 0..359 для отображения. */
-function fmtAngle(rot) {
-  return ((Math.round(rot * 180 / Math.PI) % 360) + 360) % 360 + '°';
 }
 
 /** Номер квадрата: (35.45, 14.2) → "35-14". */
@@ -118,6 +114,13 @@ function snailSectorBounds(X, Y, S) {
 function fmtSquareSnail(X, Y) {
   return `${pad2(Math.floor(X))}${pad2(Math.floor(Y))}${snailSector(X, Y)}`;
 }
+
+/** Курсоры над ручками рамки фигуры по id ручки. */
+const RESIZE_CURSORS = {
+  n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize',
+  nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize',
+  p1: 'move', p2: 'move'
+};
 
 /* ─────────── Цикл отрисовки ─────────── */
 
@@ -821,6 +824,7 @@ function bindEvents() {
       cv.setPointerCapture(e.pointerId);
     } else if (e.button === 0 && App.mode === 'marker' && App.cal.isReady) {
       // Ручка вращения выбранного объекта — приоритет над остальным
+      // (у зафиксированного замком объекта rotationHandle() = null)
       if (App.selectedMarker !== null) {
         const sel = App.markers.byId(App.selectedMarker);
         const h = sel && App.markers.rotationHandle(sel);
@@ -833,10 +837,25 @@ function bindEvents() {
           cv.setPointerCapture(e.pointerId);
           return;
         }
+        // Ручки размера по рамке выбранной фигуры — растягивание/сжатие
+        const rh = sel && App.markers.resizeHandles(sel)
+          .find(hh => Math.hypot(e.clientX - hh.x, e.clientY - hh.y) <= 8);
+        if (rh) {
+          App.resizing = {
+            id: sel.id, handle: rh.id, pre: History.snapshot(), moved: false,
+            orig: sel.shape === 'pencil'
+              ? { pts: sel.pts.map(p => ({ ...p })) }
+              : { X1: sel.X1, Y1: sel.Y1, X2: sel.X2, Y2: sel.Y2 }
+          };
+          cv.setPointerCapture(e.pointerId);
+          return;
+        }
       }
       // Сначала — захват существующего знака/фигуры для перетаскивания:
-      // короткий клик (без сдвига) откроет карточку, сдвиг — переместит объект
-      const hit = App.markers.hitTest(e.clientX, e.clientY);
+      // короткий клик (без сдвига) откроет карточку, сдвиг — переместит объект.
+      // Зафиксированные замком объекты пропускаем: клик «проходит насквозь»,
+      // чтобы можно было рисовать фигуру внутри фигуры
+      const hit = App.markers.hitTest(e.clientX, e.clientY, true);
       if (hit) {
         App.dragObj = { id: hit.id, lastGrid: null, moved: false, pre: History.snapshot() };
         hideMarkerPop();
@@ -890,6 +909,23 @@ function bindEvents() {
       // Ластик-рамка: доводим второй угол до курсора
       App.eraserBox.x1 = e.clientX;
       App.eraserBox.y1 = e.clientY;
+    } else if (App.resizing) {
+      // Растягивание фигуры за ручку рамки: курсор → локальная
+      // (неповёрнутая) система фигуры → координаты сетки
+      const rz = App.resizing;
+      const s = App.markers.byId(rz.id);
+      if (s) {
+        const c = App.markers.rotCenter(s);
+        let px = e.clientX, py = e.clientY;
+        if (s.rot) {
+          const q = MarkerStore._rotPt(px, py, c.x, c.y, -s.rot);
+          px = q.x; py = q.y;
+        }
+        const img = App.vp.screenToImage(px, py);
+        const g = App.cal.pixelToGrid(img.x, img.y);
+        App.markers.resizeShape(s, rz.handle, g, rz.orig);
+        rz.moved = true;
+      }
     } else if (App.rotating) {
       // Вращение объекта за ручку: угол курсора относительно центра
       const r = App.rotating;
@@ -899,7 +935,7 @@ function bindEvents() {
         m.rot = r.objRot + (a - r.startAngle);
         r.moved = true;
         if (App.selectedMarker === r.id)
-          $('mpRotVal').textContent = fmtAngle(m.rot);
+          $('mpRotInput').value = String(((Math.round(m.rot * 180 / Math.PI) % 360) + 360) % 360);
       }
     } else if (App.dragObj) {
       // Перетаскивание знака/фигуры зажатой ЛКМ: экран → пиксели → сетка
@@ -924,6 +960,24 @@ function bindEvents() {
       }
     }
 
+    // Курсор над ручками выбранной фигуры (когда нет активного жеста)
+    const idle = !drag && !App.dragObj && !App.drawingShape && !App.rotating &&
+                 !App.eraserBox && !App.resizing;
+    if (idle && App.selectedMarker !== null &&
+        (App.mode === 'marker' || App.mode === 'pan')) {
+      const sel = App.markers.byId(App.selectedMarker);
+      const hh = sel && App.markers.resizeHandles(sel)
+        .find(h => Math.hypot(e.clientX - h.x, e.clientY - h.y) <= 8);
+      let cur = hh ? RESIZE_CURSORS[hh.id] : '';
+      if (!hh && sel && !sel.locked) {
+        const rh = App.markers.rotationHandle(sel);
+        if (rh && Math.hypot(e.clientX - rh.x, e.clientY - rh.y) <= 13) cur = 'grab';
+      }
+      cv.style.cursor = cur;
+    } else if (idle) {
+      cv.style.cursor = '';
+    }
+
     updateStatus();
     if (App.mode === 'ruler') updateRulerInfo(rulerHoverGrid());
     requestRender();
@@ -933,7 +987,7 @@ function bindEvents() {
   // курсор может оказаться над панелями (поповер, тулбар)
   window.addEventListener('mousemove', e => {
     if (e.target === cv) return; // над канвой уже обработано
-    if (drag || App.dragObj || App.drawingShape || App.rotating || App.eraserBox) onMouseMove(e);
+    if (drag || App.dragObj || App.drawingShape || App.rotating || App.eraserBox || App.resizing) onMouseMove(e);
   });
 
   const onMouseUp = e => {
@@ -958,6 +1012,14 @@ function bindEvents() {
       const r = App.rotating;
       App.rotating = null;
       if (r.moved) History.push(r.pre); // вращение — одна запись в истории
+      requestRender();
+      return;
+    }
+    // Завершение растягивания рамки фигуры
+    if (App.resizing) {
+      const rz = App.resizing;
+      App.resizing = null;
+      if (rz.moved) History.push(rz.pre); // растягивание — одна запись в истории
       requestRender();
       return;
     }
@@ -1007,7 +1069,7 @@ function bindEvents() {
   cv.addEventListener('mouseup', onMouseUp);
   window.addEventListener('mouseup', e => {
     if (e.target === cv) return;
-    if (drag || App.dragObj || App.drawingShape || App.rotating || App.eraserBox) onMouseUp(e);
+    if (drag || App.dragObj || App.drawingShape || App.rotating || App.eraserBox || App.resizing) onMouseUp(e);
   });
 
   cv.addEventListener('mouseleave', () => {
@@ -1054,6 +1116,17 @@ function bindEvents() {
         const m = App.markers.byId(App.rotating.id);
         if (m) m.rot = App.rotating.objRot;
         App.rotating = null;
+        requestRender();
+      }
+      else if (App.resizing) {
+        // отмена растягивания — вернуть исходную геометрию
+        const rz = App.resizing;
+        App.resizing = null;
+        const s = App.markers.byId(rz.id);
+        if (s) {
+          if (s.shape === 'pencil') s.pts = rz.orig.pts;
+          else { s.X1 = rz.orig.X1; s.Y1 = rz.orig.Y1; s.X2 = rz.orig.X2; s.Y2 = rz.orig.Y2; }
+        }
         requestRender();
       }
       else if (App.drawingShape) { App.drawingShape = null; requestRender(); }
@@ -1105,9 +1178,10 @@ function rulerHit(sx, sy) {
 /**
  * Ластик (как в SketchUp): клик удаляет объект целиком.
  * Приоритет: условный знак/фигура → текущий замер → сохранённые замеры.
+ * Зафиксированные замком объекты ластик пропускает.
  */
 function eraseAt(sx, sy) {
-  const hit = App.markers.hitTest(sx, sy);
+  const hit = App.markers.hitTest(sx, sy, true);
   if (hit) {
     const name = hit.shape ? SHAPE_NAMES[hit.shape]
       : hit.type === 'custom' ? (App.markers.symbolByKey(hit.symbol)?.name || 'Знак')
@@ -1165,8 +1239,10 @@ function eraseInRect(b) {
     return App.vp.imageToScreen(px.x, px.y);
   };
   const ids = [];
-  for (const m of App.markers.markers) if (inside(App.markers.screenPos(m))) ids.push(m.id);
+  for (const m of App.markers.markers)
+    if (!m.locked && inside(App.markers.screenPos(m))) ids.push(m.id);
   for (const s of App.markers.shapes) {
+    if (s.locked) continue; // замок защищает и от ластика-рамки
     const [p1, p2] = App.markers.shapeScreenPts(s);
     const rx0 = Math.min(p1.x, p2.x), rx1 = Math.max(p1.x, p2.x);
     const ry0 = Math.min(p1.y, p2.y), ry1 = Math.max(p1.y, p2.y);
@@ -1231,7 +1307,8 @@ function handleClick(e) {
 
     case 'marker': {
       if (!cal.isReady) { toast('Сетка не привязана'); return; }
-      const hit = App.markers.hitTest(e.clientX, e.clientY);
+      // зафиксированные замком объекты клик не открывает — рисуем «насквозь»
+      const hit = App.markers.hitTest(e.clientX, e.clientY, true);
       if (hit) { showMarkerPop(hit); return; }
       if (App.shapeType) return;  // фигуры ставятся протяжкой, а не кликом
       if (!App.markerType) { hideMarkerPop(); return; } // ничего не выбрано — клик как в обзоре
@@ -1361,8 +1438,9 @@ function buildSymbolButton(s) {
 
 function showMarkerPop(m) {
   App.selectedMarker = m.id;
-  App._histArmed.label = true; // следующая правка подписи/размера — новая запись в истории
+  App._histArmed.label = true; // следующая правка подписи/размера/угла — новая запись в истории
   App._histArmed.size = true;
+  App._histArmed.rot = true;
   // позиция поповера: у значка или у центра рамки фигуры
   let s;
   if (m.shape) {
@@ -1442,7 +1520,9 @@ function showMarkerPop(m) {
   if (m.type === 'text') $('mpOutline').checked = m.outline !== false;
   // Строка поворота — для всех объектов, кроме текстовых меток
   $('mpRotRow').classList.toggle('hidden', !m.shape && m.type === 'text');
-  $('mpRotVal').textContent = fmtAngle(m.rot || 0);
+  $('mpRotInput').value = String(((Math.round((m.rot || 0) * 180 / Math.PI) % 360) + 360) % 360);
+  // Замок: фиксация объекта от выделения и правок в режиме обозначений
+  $('mpLock').checked = !!m.locked;
   requestRender();
 }
 
@@ -1555,15 +1635,40 @@ function bindMarkerUI() {
     }
   });
 
+  // Точный ввод угла поворота в градусах (в историю — одна запись на сеанс)
+  $('mpRotInput').addEventListener('input', () => {
+    const m = App.markers.byId(App.selectedMarker);
+    if (!m) return;
+    let deg = +$('mpRotInput').value;
+    if (!Number.isFinite(deg)) return;
+    if (App._histArmed.rot) { History.push(); App._histArmed.rot = false; }
+    deg = ((Math.round(deg) % 360) + 360) % 360;
+    m.rot = deg * Math.PI / 180;
+    requestRender();
+  });
+
   // Сброс поворота объекта до 0°
   $('mpRotReset').addEventListener('click', () => {
     const m = App.markers.byId(App.selectedMarker);
     if (m && m.rot) {
       History.push();
       m.rot = 0;
-      $('mpRotVal').textContent = '0°';
+      $('mpRotInput').value = '0';
       requestRender();
     }
+  });
+
+  // Замок: объект не выделяется кликом в режиме обозначений, не тянется,
+  // не вращается и не стирается ластиком (снять замок — клик в режиме обзора)
+  $('mpLock').addEventListener('change', () => {
+    const m = App.markers.byId(App.selectedMarker);
+    if (!m) return;
+    History.push();
+    m.locked = $('mpLock').checked;
+    requestRender();
+    toast(m.locked
+      ? 'Объект зафиксирован: клики в режиме обозначений проходят насквозь'
+      : 'Объект снова доступен для редактирования');
   });
 
   $('mpDelete').addEventListener('click', () => {

@@ -118,7 +118,7 @@ async function main() {
     check('знак повёрнут ~90°', Math.abs(rot1 - Math.PI / 2) < 0.15);
     console.log('  rot =', (rot1 * 180 / Math.PI).toFixed(1) + '°');
     check('в поповере 90°', (await evalJs(
-      "document.getElementById('mpRotVal').textContent")) === '90°');
+      "document.getElementById('mpRotInput').value")) === '90');
 
     // ── 3. Сброс кнопкой ──
     await evalJs("document.getElementById('mpRotReset').click()");

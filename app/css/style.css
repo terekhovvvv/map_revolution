@@ -387,6 +387,7 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
 .popover .row { margin: 8px 0; display: flex; gap: 8px; align-items: center; }
 .popover label { display: flex; justify-content: space-between; width: 100%; gap: 8px; align-items: center; }
 .popover input[type="number"] { width: 100px; }
+#mpRotInput { width: 64px; text-align: right; }
 .popover input[type="text"] { width: 100%; margin: 7px 0; }
 .popover textarea {
   width: 100%; margin: 7px 0; resize: vertical;

@@ -340,10 +340,15 @@ class MarkerStore {
     return Math.max((m.size || 0.5) * this.cal.pixelsPerSquare() * this.vp.scale, 8);
   }
 
-  /** Попадание курсора по маркеру или фигуре (знаки — в радиусе 14 экранных px). */
-  hitTest(sx, sy) {
+  /**
+   * Попадание курсора по маркеру или фигуре (знаки — в радиусе 14 экранных px).
+   * skipLocked — пропускать зафиксированные замком объекты (ластик,
+   * режим обозначений): по ним клик «проходит насквозь».
+   */
+  hitTest(sx, sy, skipLocked = false) {
     for (let i = this.markers.length - 1; i >= 0; i--) {
       const m = this.markers[i];
+      if (skipLocked && m.locked) continue;
       const p = this.screenPos(m);
       // курсор в систему знака: обратный поворот вокруг его центра
       let hx = sx, hy = sy;
@@ -365,6 +370,7 @@ class MarkerStore {
     }
     for (let i = this.shapes.length - 1; i >= 0; i--) {
       const s = this.shapes[i];
+      if (skipLocked && s.locked) continue;
       // курсор в систему фигуры: обратный поворот вокруг центра рамки
       let hx = sx, hy = sy;
       if (s.rot) {
@@ -406,6 +412,7 @@ class MarkerStore {
           label: typeof m.label === 'string' ? m.label : ''
         };
         if (Number.isFinite(m.rot)) crec.rot = m.rot;
+        if (m.locked) crec.locked = true;
         this.markers.push(crec);
       } else {
         const rec = {
@@ -421,6 +428,8 @@ class MarkerStore {
         if (rec.type === 'text' && m.outline === false) rec.outline = false;
         // угол поворота знака (рад)
         if (Number.isFinite(m.rot)) rec.rot = m.rot;
+        // замок: объект не выделяется и не редактируется в режиме обозначений
+        if (m.locked) rec.locked = true;
         this.markers.push(rec);
       }
       this._nextId = Math.max(this._nextId, id + 1);
@@ -447,6 +456,7 @@ class MarkerStore {
           pts, label: typeof s.label === 'string' ? s.label : ''
         };
         if (Number.isFinite(s.rot)) prec.rot = s.rot;
+        if (s.locked) prec.locked = true;
         this.shapes.push(prec);
         this._nextId = Math.max(this._nextId, pid + 1);
         continue;
@@ -461,6 +471,7 @@ class MarkerStore {
         label: typeof s.label === 'string' ? s.label : ''
       };
       if (Number.isFinite(s.rot)) srec.rot = s.rot;
+      if (s.locked) srec.locked = true;
       this.shapes.push(srec);
       this._nextId = Math.max(this._nextId, id + 1);
     }
@@ -589,8 +600,8 @@ class MarkerStore {
       const h = sel && this.rotationHandle(sel);
       if (h) {
         ctx.save();
-        // стебель от края объекта к ручке
-        const k = h.edge / (h.edge + 26);
+        // стебель от верхней кромки объекта к ручке
+        const k = h.halfH / (h.halfH + 26);
         ctx.beginPath();
         ctx.moveTo(h.cx + (h.x - h.cx) * k, h.cy + (h.y - h.cy) * k);
         ctx.lineTo(h.x, h.y);
@@ -608,6 +619,14 @@ class MarkerStore {
         ctx.strokeStyle = 'rgba(15,20,26,0.95)'; ctx.lineWidth = 1.6; ctx.stroke();
         ctx.restore();
       }
+      // Ручки размера по рамке выбранной фигуры (квадратики)
+      if (sel && sel.shape) {
+        for (const hh of this.resizeHandles(sel)) {
+          ctx.beginPath(); ctx.rect(hh.x - 4.5, hh.y - 4.5, 9, 9);
+          ctx.fillStyle = '#ffd54a'; ctx.fill();
+          ctx.strokeStyle = 'rgba(15,20,26,0.95)'; ctx.lineWidth = 2; ctx.stroke();
+        }
+      }
     }
   }
 
@@ -622,27 +641,100 @@ class MarkerStore {
 
   /**
    * Экранная позиция ручки вращения (над объектом, с учётом m.rot)
-   * или null, если вращение не поддерживается (текстовая метка).
-   * Возвращает {x, y, cx, cy, edge}: ручка + центр + радиус края объекта.
+   * или null, если вращение не поддерживается (текстовая метка)
+   * или объект зафиксирован замком.
+   * Ручка стоит в 26 px над ВЕРХНЕЙ КРОМКОЙ объекта (а не над центром
+   * по длинной стороне) — у широких фигур не «улетает» далеко вверх.
+   * Возвращает {x, y, cx, cy, edge, halfH}: ручка + центр + радиусы.
    */
   rotationHandle(m) {
+    if (m.locked) return null;
     if (!m.shape && m.type === 'text') return null;
     const c = this.rotCenter(m);
-    let edge;
+    let edge, halfH;
     if (m.shape) {
       const [p1, p2] = this.shapeScreenPts(m);
       edge = Math.max(Math.abs(p2.x - p1.x), Math.abs(p2.y - p1.y)) / 2;
+      halfH = Math.abs(p2.y - p1.y) / 2;
     } else if (m.type === 'custom') {
-      edge = this.customScreenSize(m) / 2;
+      const sym = this.symbolByKey(m.symbol);
+      const wS = this.customScreenSize(m);
+      halfH = sym && sym.w ? (wS * sym.h / sym.w) / 2 : wS / 2;
+      edge = Math.max(wS / 2, halfH);
     } else {
-      edge = 16;
+      edge = 16; halfH = 12;
     }
-    const d = edge + 26; // ручка на 26 px выше края объекта
+    const d = halfH + 26; // ручка в 26 px над верхней кромкой объекта
     const a = (m.rot || 0) - Math.PI / 2; // «вверх» с учётом поворота
     return {
       x: c.x + d * Math.cos(a), y: c.y + d * Math.sin(a),
-      cx: c.x, cy: c.y, edge
+      cx: c.x, cy: c.y, edge, halfH
     };
+  }
+
+  /**
+   * Ручки изменения размера выбранной фигуры (экранные координаты,
+   * с учётом поворота). Для линии/стрелки — две конечные точки,
+   * для остальных фигур — 8 ручек рамки (углы + середины сторон).
+   * У зафиксированного замком объекта и у знаков ручек нет.
+   */
+  resizeHandles(s) {
+    if (!s.shape || s.locked) return [];
+    const c = this.rotCenter(s);
+    const rot = pt => s.rot ? MarkerStore._rotPt(pt.x, pt.y, c.x, c.y, s.rot) : pt;
+    if (s.shape === 'line' || s.shape === 'arrow') {
+      const [p1, p2] = this.shapeScreenPts(s);
+      return [{ id: 'p1', ...rot(p1) }, { id: 'p2', ...rot(p2) }];
+    }
+    const [p1, p2] = this.shapeScreenPts(s);
+    const x0 = Math.min(p1.x, p2.x), x1 = Math.max(p1.x, p2.x);
+    const y0 = Math.min(p1.y, p2.y), y1 = Math.max(p1.y, p2.y);
+    const xm = (x0 + x1) / 2, ym = (y0 + y1) / 2;
+    return [
+      { id: 'nw', x: x0, y: y0 }, { id: 'n', x: xm, y: y0 },
+      { id: 'ne', x: x1, y: y0 }, { id: 'e', x: x1, y: ym },
+      { id: 'se', x: x1, y: y1 }, { id: 's', x: xm, y: y1 },
+      { id: 'sw', x: x0, y: y1 }, { id: 'w', x: x0, y: ym }
+    ].map(h => ({ id: h.id, ...rot(h) }));
+  }
+
+  /**
+   * Растянуть/сжать фигуру ручкой рамки: g — положение ручки в сетке,
+   * orig — геометрия до начала жеста (X1..Y2 или pts для ломаной).
+   * Экранная вертикаль ≈ сеточный X (вверх = больший X), горизонталь ≈ Y.
+   */
+  resizeShape(s, handle, g, orig) {
+    const MIN = 0.02; // минимальный размер рамки, квадрата сетки
+    if (handle === 'p1') { s.X1 = g.X; s.Y1 = g.Y; return; }
+    if (handle === 'p2') { s.X2 = g.X; s.Y2 = g.Y; return; }
+    // исходная нормализованная рамка
+    let ox0, ox1, oy0, oy1;
+    if (s.shape === 'pencil') {
+      ox0 = Math.min(...orig.pts.map(p => p.X));
+      ox1 = Math.max(...orig.pts.map(p => p.X));
+      oy0 = Math.min(...orig.pts.map(p => p.Y));
+      oy1 = Math.max(...orig.pts.map(p => p.Y));
+    } else {
+      ox0 = Math.min(orig.X1, orig.X2); ox1 = Math.max(orig.X1, orig.X2);
+      oy0 = Math.min(orig.Y1, orig.Y2); oy1 = Math.max(orig.Y1, orig.Y2);
+    }
+    // новая рамка: n/s тянут X (вертикаль экрана), w/e тянут Y
+    let nx0 = ox0, nx1 = ox1, ny0 = oy0, ny1 = oy1;
+    if (handle.includes('n')) nx1 = Math.max(g.X, ox0 + MIN);
+    if (handle.includes('s')) nx0 = Math.min(g.X, ox1 - MIN);
+    if (handle.includes('e')) ny1 = Math.max(g.Y, oy0 + MIN);
+    if (handle.includes('w')) ny0 = Math.min(g.Y, oy1 - MIN);
+    if (s.shape === 'pencil') {
+      // ломаная: масштабируем все точки из старой рамки в новую
+      const kx = (nx1 - nx0) / Math.max(ox1 - ox0, 1e-9);
+      const ky = (ny1 - ny0) / Math.max(oy1 - oy0, 1e-9);
+      s.pts = orig.pts.map(p => ({
+        X: nx0 + (p.X - ox0) * kx,
+        Y: ny0 + (p.Y - oy0) * ky
+      }));
+      return;
+    }
+    s.X1 = nx0; s.Y1 = ny0; s.X2 = nx1; s.Y2 = ny1;
   }
 
   /** Строки многострочного текста (переносы только по Enter). */
