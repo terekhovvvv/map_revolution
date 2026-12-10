@@ -591,14 +591,33 @@ class MarkerStore {
         MarkerStore._drawLabelPill(ctx, m.label, p.x, p.y + labelDy);
       }
 
-      // Рамка выбранного знака: яркая — тёмная подложка + золотой пунктир
+      // Рамка выбранного объекта: яркая — тёмная подложка + золотой пунктир.
+      // У знака (PNG) — квадрат по габаритам картинки (как рамка у фигур),
+      // у остальных точечных маркеров — круг.
       if (m.id === selectedId) {
-        ctx.beginPath(); ctx.arc(p.x, p.y, selR, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(15,20,26,0.9)'; ctx.lineWidth = 5.5; ctx.stroke();
-        ctx.setLineDash([6, 4]);
-        ctx.beginPath(); ctx.arc(p.x, p.y, selR, 0, Math.PI * 2);
-        ctx.strokeStyle = '#ffd54a'; ctx.lineWidth = 2.6; ctx.stroke();
-        ctx.setLineDash([]);
+        if (isCustom) {
+          const sym = this.symbolByKey(m.symbol);
+          const wS = this.customScreenSize(m);
+          const hS = sym && sym.w ? wS * sym.h / sym.w : wS;
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          if (m.rot) ctx.rotate(m.rot);
+          const rx = -wS / 2 - 6, ry = -hS / 2 - 6, rw = wS + 12, rh = hS + 12;
+          ctx.strokeStyle = 'rgba(15,20,26,0.9)'; ctx.lineWidth = 5.5;
+          ctx.strokeRect(rx, ry, rw, rh);
+          ctx.setLineDash([6, 4]);
+          ctx.strokeStyle = '#ffd54a'; ctx.lineWidth = 2.6;
+          ctx.strokeRect(rx, ry, rw, rh);
+          ctx.setLineDash([]);
+          ctx.restore();
+        } else {
+          ctx.beginPath(); ctx.arc(p.x, p.y, selR, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(15,20,26,0.9)'; ctx.lineWidth = 5.5; ctx.stroke();
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath(); ctx.arc(p.x, p.y, selR, 0, Math.PI * 2);
+          ctx.strokeStyle = '#ffd54a'; ctx.lineWidth = 2.6; ctx.stroke();
+          ctx.setLineDash([]);
+        }
       }
     }
 
@@ -628,8 +647,9 @@ class MarkerStore {
         ctx.strokeStyle = 'rgba(15,20,26,0.95)'; ctx.lineWidth = 1.6; ctx.stroke();
         ctx.restore();
       }
-      // Ручки размера по рамке выбранной фигуры (квадратики)
-      if (sel && sel.shape) {
+      // Ручки размера по рамке выбранного объекта (квадратики):
+      // у фигур — 8 (у линии/стрелки 2), у знаков — 4 угловые
+      if (sel) {
         for (const hh of this.resizeHandles(sel)) {
           ctx.beginPath(); ctx.rect(hh.x - 4.5, hh.y - 4.5, 9, 9);
           ctx.fillStyle = '#ffd54a'; ctx.fill();
@@ -682,15 +702,27 @@ class MarkerStore {
   }
 
   /**
-   * Ручки изменения размера выбранной фигуры (экранные координаты,
+   * Ручки изменения размера выбранного объекта (экранные координаты,
    * с учётом поворота). Для линии/стрелки — две конечные точки,
-   * для остальных фигур — 8 ручек рамки (углы + середины сторон).
-   * У зафиксированного замком объекта и у знаков ручек нет.
+   * для остальных фигур — 8 ручек рамки (углы + середины сторон),
+   * для знаков (PNG) — 4 угловые ручки (масштаб равномерный).
+   * У зафиксированного замком объекта и у текстовых меток ручек нет.
    */
   resizeHandles(s) {
-    if (!s.shape || s.locked) return [];
+    if (s.locked) return [];
     const c = this.rotCenter(s);
     const rot = pt => s.rot ? MarkerStore._rotPt(pt.x, pt.y, c.x, c.y, s.rot) : pt;
+    if (!s.shape) {
+      if (s.type !== 'custom') return [];
+      const sym = this.symbolByKey(s.symbol);
+      const wS = this.customScreenSize(s);
+      const hS = sym && sym.w ? wS * sym.h / sym.w : wS;
+      const hw = wS / 2, hh = hS / 2;
+      return [
+        { id: 'nw', x: c.x - hw, y: c.y - hh }, { id: 'ne', x: c.x + hw, y: c.y - hh },
+        { id: 'se', x: c.x + hw, y: c.y + hh }, { id: 'sw', x: c.x - hw, y: c.y + hh }
+      ].map(h => ({ id: h.id, ...rot(h) }));
+    }
     if (s.shape === 'line' || s.shape === 'arrow') {
       const [p1, p2] = this.shapeScreenPts(s);
       return [{ id: 'p1', ...rot(p1) }, { id: 'p2', ...rot(p2) }];
@@ -708,12 +740,23 @@ class MarkerStore {
   }
 
   /**
-   * Растянуть/сжать фигуру ручкой рамки: g — положение ручки в сетке,
-   * orig — геометрия до начала жеста (X1..Y2 или pts для ломаной).
+   * Растянуть/сжать объект ручкой рамки: g — положение ручки в сетке,
+   * orig — геометрия до начала жеста (X1..Y2 или pts для ломаной,
+   * {size} для знака).
    * Экранная вертикаль ≈ сеточный X (вверх = больший X), горизонталь ≈ Y.
    */
   resizeShape(s, handle, g, orig) {
     const MIN = 0.02; // минимальный размер рамки, квадрата сетки
+    if (!s.shape && s.type === 'custom') {
+      // Знак (PNG): равномерный масштаб — новый размер пропорционален
+      // отношению расстояния курсора от центра к расстоянию угла рамки
+      const sym = this.symbolByKey(s.symbol);
+      const aspect = sym && sym.w ? sym.h / sym.w : 1;
+      const d0 = Math.hypot(orig.size / 2, orig.size * aspect / 2) || 1e-9;
+      const d1 = Math.hypot(g.X - s.X, g.Y - s.Y);
+      s.size = Math.max(0.05, orig.size * d1 / d0); // минимум 50 м
+      return;
+    }
     if (handle === 'p1') { s.X1 = g.X; s.Y1 = g.Y; return; }
     if (handle === 'p2') { s.X2 = g.X; s.Y2 = g.Y; return; }
     // исходная нормализованная рамка

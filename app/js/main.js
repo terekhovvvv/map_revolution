@@ -845,7 +845,9 @@ function bindEvents() {
             id: sel.id, handle: rh.id, pre: History.snapshot(), moved: false,
             orig: sel.shape === 'pencil'
               ? { pts: sel.pts.map(p => ({ ...p })) }
-              : { X1: sel.X1, Y1: sel.Y1, X2: sel.X2, Y2: sel.Y2 }
+              : sel.shape
+                ? { X1: sel.X1, Y1: sel.Y1, X2: sel.X2, Y2: sel.Y2 }
+                : { size: sel.size } // знак (PNG): масштабируем size
           };
           cv.setPointerCapture(e.pointerId);
           return;
@@ -925,6 +927,15 @@ function bindEvents() {
         const g = App.cal.pixelToGrid(img.x, img.y);
         App.markers.resizeShape(s, rz.handle, g, rz.orig);
         rz.moved = true;
+        // у знака ползунок размера в открытой карточке следует за ручкой
+        if (!s.shape && s.type === 'custom' && App.selectedMarker === s.id &&
+            !$('markerPop').classList.contains('hidden')) {
+          const sizeM = Math.round(s.size * App.cal.metersPerSquare);
+          const slider = $('mpSize');
+          slider.value = Math.min(+slider.max, Math.max(+slider.min,
+            Math.round(sizeM / 50) * 50));
+          $('mpSizeVal').textContent = sizeM + ' м';
+        }
       }
     } else if (App.rotating) {
       // Вращение объекта за ручку: угол курсора относительно центра
@@ -1137,7 +1148,8 @@ function bindEvents() {
         const s = App.markers.byId(rz.id);
         if (s) {
           if (s.shape === 'pencil') s.pts = rz.orig.pts;
-          else { s.X1 = rz.orig.X1; s.Y1 = rz.orig.Y1; s.X2 = rz.orig.X2; s.Y2 = rz.orig.Y2; }
+          else if (s.shape) { s.X1 = rz.orig.X1; s.Y1 = rz.orig.Y1; s.X2 = rz.orig.X2; s.Y2 = rz.orig.Y2; }
+          else if (s.type === 'custom') s.size = rz.orig.size; // знак — исходный размер
         }
         requestRender();
       }
