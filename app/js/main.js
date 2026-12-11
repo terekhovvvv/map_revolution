@@ -943,8 +943,8 @@ function bindEvents() {
         const g = App.cal.pixelToGrid(img.x, img.y);
         App.markers.resizeShape(s, rz.handle, g, rz.orig);
         rz.moved = true;
-        // у знака и текста ползунок размера в открытой карточке следует за ручкой
-        if (!s.shape && (s.type === 'custom' || s.type === 'text') &&
+        // у знака ползунок размера в открытой карточке следует за ручкой
+        if (!s.shape && s.type === 'custom' &&
             App.selectedMarker === s.id &&
             !$('markerPop').classList.contains('hidden')) {
           const sizeM = Math.round(s.size * App.cal.metersPerSquare);
@@ -1608,14 +1608,14 @@ function showMarkerPop(m) {
     $('mpCoords').textContent =
       `X: ${fmtCoord(m.X, mps)}  |  Y: ${fmtCoord(m.Y, mps)}   (кв. ${fmtSquareSnail(m.X, m.Y)})`;
   }
-  // Ползунок размера — для пользовательских знаков и текстовых меток
+  // Ползунок размера — только для пользовательских знаков
+  // (размер текста меняется растяжкой за угловые ручки рамки)
   const sizeRow = $('mpSizeRow');
-  const sizable = m.type === 'custom' || m.type === 'text';
+  const sizable = m.type === 'custom';
   sizeRow.classList.toggle('hidden', !sizable);
   if (sizable) {
     const slider = $('mpSize');
-    if (m.type === 'custom') { slider.min = 100; slider.max = 2000; slider.step = 50; }
-    else { slider.min = 50; slider.max = 1000; slider.step = 25; } // высота текста, м
+    slider.min = 100; slider.max = 2000; slider.step = 50;
     const step = +slider.step;
     const sizeM = Math.round(m.size * mps / step) * step;
     slider.value = Math.min(+slider.max, Math.max(+slider.min, sizeM));
@@ -1730,11 +1730,11 @@ function bindMarkerUI() {
     toast(`Добавлено своих знаков: ${added}`);
   });
 
-  // Ползунок размера в поповере — меняет выбранный знак или текстовую метку.
+  // Ползунок размера в поповере — меняет выбранный пользовательский знак.
   // В историю попадает одна запись на весь жест (первая смена значения).
   $('mpSize').addEventListener('input', () => {
     const m = App.markers.byId(App.selectedMarker);
-    if (m && (m.type === 'custom' || m.type === 'text')) {
+    if (m && m.type === 'custom') {
       if (App._histArmed.size) { History.push(); App._histArmed.size = false; }
       m.size = +$('mpSize').value / App.cal.metersPerSquare;
       $('mpSizeVal').textContent = $('mpSize').value + ' м';

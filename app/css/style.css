@@ -448,9 +448,21 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
 }
 .popover .check-row input { accent-color: var(--gold-soft); }
 /* Шрифт и форматирование текстовой метки (Ж/К/Ч) */
-#mpFont { flex: 1; min-width: 0; }
+#mpFont {
+  flex: 1; min-width: 0;
+  font: inherit;
+  background: rgba(255,255,255,0.06); color: var(--ink);
+  border: 1px solid rgba(255,255,255,0.14); border-radius: 6px;
+  padding: 5px 8px; box-sizing: border-box;
+}
+#mpFont:focus { outline: 1px solid var(--gold-soft); }
+#mpFont option { background: #1a2216; color: var(--ink); }
 .fmt-btns { display: flex; gap: 4px; }
-.fmt-btns button { padding: 3px 9px; }
+.fmt-btns button {
+  width: 32px; height: 30px; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+  line-height: 1;
+}
 .fmt-btns button.active { border-color: var(--gold); color: var(--gold); }
 .popover .buttons { justify-content: flex-end; flex-wrap: wrap; }
 #mpCoords { margin-bottom: 5px; font-variant-numeric: tabular-nums; }

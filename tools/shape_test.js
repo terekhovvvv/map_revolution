@@ -182,15 +182,26 @@ async function main() {
     await sleep(200);
     console.log('текст:', await evalJs(
       "JSON.stringify(App.markers.markers.find(m => m.type === 'text'))"));
-    console.log('sizeRow для текста виден:', await evalJs(
-      "!document.getElementById('mpSizeRow').classList.contains('hidden')"));
-    // размер текста: 300 м → 700 м
-    await evalJs(`(() => {
-      const s = document.getElementById('mpSize');
-      s.value = 700; s.dispatchEvent(new Event('input'));
-    })()`);
-    console.log('размер текста, м:', await evalJs(
-      "Math.round(App.markers.markers.find(m => m.type === 'text').size * App.cal.metersPerSquare)"));
+    console.log('sizeRow для текста скрыт:', await evalJs(
+      "document.getElementById('mpSizeRow').classList.contains('hidden')"));
+    // размер текста — только растяжкой: тянем угловую ручку se вдвое дальше от центра
+    const hse = JSON.parse(await evalJs(`(() => {
+      const m = App.markers.markers.find(x => x.type === 'text');
+      const h = App.markers.resizeHandles(m).find(hh => hh.id === 'se');
+      const c = App.markers.rotCenter(m);
+      return JSON.stringify({ hx: h.x, hy: h.y, cx: c.x, cy: c.y });
+    })()`));
+    await mouse('mousePressed', hse.hx, hse.hy, { clickCount: 1 });
+    await mouse('mouseMoved', hse.cx + (hse.hx - hse.cx) * 2, hse.cy + (hse.hy - hse.cy) * 2);
+    await sleep(120);
+    await mouse('mouseReleased', hse.cx + (hse.hx - hse.cx) * 2,
+      hse.cy + (hse.hy - hse.cy) * 2, { clickCount: 1 });
+    await sleep(200);
+    const newSizeM = await evalJs(
+      "Math.round(App.markers.markers.find(m => m.type === 'text').size * App.cal.metersPerSquare)");
+    console.log('размер текста после растяжки, м:', newSizeM, '(было 300)');
+    if (!(newSizeM > 550 && newSizeM < 650))
+      throw new Error('ПРОВАЛ: растяжка текста за угол не сработала');
     // попадание по тексту (для ластика/поповера): центр текста
     console.log('hitTest по тексту:', await evalJs("!!App.markers.hitTest(700, 470)"));
     await evalJs("document.getElementById('mpClose').click()");
