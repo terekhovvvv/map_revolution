@@ -462,8 +462,6 @@ const History = {
     App.ruler.finished = !!data.rulerFinished;
     App.ruler.fromJSON(data.measurements || []);
     hideMarkerPop();
-    updateRulerInfo(null);
-    updateRulerPanel();
     requestRender();
   },
 
@@ -534,8 +532,6 @@ function loadPage(page) {
   History.undoStack.length = 0;
   History.redoStack.length = 0;
   History.updateButtons();
-  updateRulerInfo(null);
-  updateRulerPanel();
   requestRender();
 }
 
@@ -709,8 +705,6 @@ function importPayload(data) {
   if (!Array.isArray(data) && Array.isArray(data.measurements))
     App.ruler.fromJSON(data.measurements);
   hideMarkerPop();
-  updateRulerInfo(null);
-  updateRulerPanel();
   requestRender();
   toast(`Импортировано: знаков ${App.markers.markers.length}, фигур ${App.markers.shapes.length}`);
 }
@@ -771,28 +765,8 @@ function setMode(mode) {
   $('btnEraser').classList.toggle('active', mode === 'eraser');
   App.canvas.classList.toggle('crosshair', ['ruler', 'marker', 'eraser'].includes(mode));
   $('markerPanel').classList.toggle('hidden', mode !== 'marker');
-  updateRulerPanel();
   hideMarkerPop();
   requestRender();
-}
-
-function updateRulerPanel() {
-  const show = App.mode === 'ruler' || App.ruler.points.length > 0 || App.ruler.saved.length > 0;
-  $('rulerPanel').classList.toggle('hidden', !show);
-}
-
-function updateRulerInfo(hover) {
-  const r = App.ruler, mps = App.cal.metersPerSquare;
-  let seg = null, az = null;
-  if (hover && r.points.length > 0 && !r.finished) {
-    const last = r.points[r.points.length - 1];
-    seg = Ruler.segMeters(last, hover, mps);
-    az = Ruler.segAzimuth(last, hover);
-  }
-  let total = r.totalMeters() + (seg || 0);
-  $('rSeg').textContent = seg !== null ? Ruler.fmtMeters(seg) : '—';
-  $('rAz').textContent = az !== null ? az.toFixed(1) + '°' : '—';
-  $('rTotal').textContent = r.points.length > 0 ? Ruler.fmtMeters(total) : '—';
 }
 
 /* ─────────── События мыши / клавиатуры ─────────── */
@@ -1032,7 +1006,6 @@ function bindEvents() {
     }
 
     updateStatus();
-    if (App.mode === 'ruler') updateRulerInfo(rulerHoverGrid());
     requestRender();
   };
   cv.addEventListener('mousemove', onMouseMove);
@@ -1190,10 +1163,24 @@ function bindEvents() {
         e.preventDefault(); History.redo(); return;
       }
     }
+    // Delete / Backspace — удалить выбранный объект (не в полях ввода)
+    if ((e.key === 'Delete' || e.key === 'Backspace') &&
+        !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName) &&
+        App.selectedMarker !== null) {
+      const m = App.markers.byId(App.selectedMarker);
+      if (m) {
+        e.preventDefault();
+        History.push();
+        App.markers.remove(m.id);
+        hideMarkerPop();
+        toast('Объект удалён');
+        requestRender();
+      }
+      return;
+    }
     if (e.key === 'Escape') {
       hideSearchResults();
-      hideLockPop();
-      if (App.rotating) {
+      hideLockPop();      if (App.rotating) {
         // отмена вращения — вернуть исходный угол
         const m = App.markers.byId(App.rotating.id);
         if (m) m.rot = App.rotating.objRot;
@@ -1213,7 +1200,8 @@ function bindEvents() {
         requestRender();
       }
       else if (App.drawingShape) { App.drawingShape = null; requestRender(); }
-      else if (App.mode === 'ruler') finishRuler();
+      // Esc при линейке завершает замер — и сразу обзор (как ПКМ)
+      else if (App.mode === 'ruler') { finishRuler(); setMode('pan'); }
       else if (App.dragObj) { App.dragObj = null; requestRender(); }
       else if (App.eraserBox) { App.eraserBox = null; requestRender(); }
       else if (App.mode === 'eraser') setMode('pan');
@@ -1234,8 +1222,6 @@ function bindEvents() {
 function finishRuler() {
   if (App.ruler.points.length > 0) History.push();
   App.ruler.finish();
-  updateRulerInfo(null);
-  updateRulerPanel();
   requestRender();
 }
 
@@ -1284,8 +1270,6 @@ function eraseAt(sx, sy) {
     History.push();
     if (rh.kind === 'active') App.ruler.clear();
     else App.ruler.removeSaved(rh.id);
-    updateRulerInfo(null);
-    updateRulerPanel();
     toast('Замер линейки удалён');
     requestRender();
   }
@@ -1346,8 +1330,6 @@ function eraseInRect(b) {
   savedIds.forEach(id => App.ruler.removeSaved(id));
   if (activeHit) App.ruler.clear();
   if (App.selectedMarker !== null && !App.markers.byId(App.selectedMarker)) hideMarkerPop();
-  updateRulerInfo(null);
-  updateRulerPanel();
   toast(`Удалено объектов: ${total}`);
   requestRender();
 }
@@ -1381,8 +1363,6 @@ function handleClick(e) {
       const g = cal.pixelToGrid(img.x, img.y);
       History.push();
       App.ruler.addPoint(g.X, g.Y);
-      updateRulerInfo(null);
-      updateRulerPanel();
       requestRender();
       break;
     }
@@ -2302,16 +2282,6 @@ function init() {
     App.showGrid = !App.showGrid;
     $('btnGrid').classList.toggle('active', App.showGrid);
     requestRender();
-  });
-  $('btnRulerClear').addEventListener('click', () => {
-    const n = App.ruler.saved.length;
-    if (n > 0 || App.ruler.points.length > 0) History.push();
-    App.ruler.clear();
-    App.ruler.clearSaved();
-    updateRulerInfo(null);
-    updateRulerPanel();
-    requestRender();
-    if (n > 0) toast(`Удалено замеров: ${n}`);
   });
   $('btnSearch').addEventListener('click', doSearch);
   // Живые подсказки названий по мере ввода (включая «название + квадрат»)
