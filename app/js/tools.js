@@ -366,12 +366,9 @@ class MarkerStore {
         hx = q.x; hy = q.y;
       }
       if (m.type === 'text' && m.label) {
-        // текстовая метка: попадание по рамке текста (с учётом строк)
-        const fontPx = Math.max((m.size || 0.3) * this.cal.pixelsPerSquare() * this.vp.scale, 6);
-        const lines = MarkerStore._lines(m.label);
-        const w = Math.max(...lines.map(ln => ln.length)) * fontPx * 0.6;
-        const h = lines.length * fontPx * 1.2;
-        if (Math.abs(hx - p.x) <= w / 2 + 6 && Math.abs(hy - p.y) <= h / 2 + 6) return m;
+        // текстовая метка: попадание по реальной рамке текста (measureText)
+        const tm = this.textMetrics(m);
+        if (Math.abs(hx - p.x) <= tm.w / 2 + 6 && Math.abs(hy - p.y) <= tm.h / 2 + 6) return m;
         continue;
       }
       const r = m.type === 'custom' ? Math.max(14, this.customScreenSize(m) / 2) : 14;
@@ -435,6 +432,13 @@ class MarkerStore {
         if (rec.type === 'text' && Number.isFinite(m.size) && m.size > 0) rec.size = m.size;
         // и признак отключённой чёрной обводки
         if (rec.type === 'text' && m.outline === false) rec.outline = false;
+        // и стиль: шрифт, жирный/курсив/подчёркнутый
+        if (rec.type === 'text') {
+          if (m.font === 'times') rec.font = 'times';
+          if (m.bold === false) rec.bold = false;
+          if (m.italic) rec.italic = true;
+          if (m.underline) rec.underline = true;
+        }
         // угол поворота знака (рад)
         if (Number.isFinite(m.rot)) rec.rot = m.rot;
         // замок: объект не выделяется и не редактируется в режиме обозначений
@@ -520,16 +524,14 @@ class MarkerStore {
       const p = this.screenPos(m);
       const isCustom = m.type === 'custom';
       const isText = m.type === 'text' && m.label; // текст рисуется самим текстом
-      const fontPx = isText
-        ? Math.max((m.size || 0.3) * this.cal.pixelsPerSquare() * this.vp.scale, 6) : 0;
+      const tm = isText ? this.textMetrics(m) : null;
       const pad = isCustom ? this.customScreenSize(m)
-        : isText ? Math.max(
-            Math.max(...MarkerStore._lines(m.label).map(ln => ln.length)) * fontPx * 0.6,
-            MarkerStore._lines(m.label).length * fontPx * 1.2, fontPx)
+        : isText ? Math.max(tm.w, tm.h, tm.fontPx)
         : 60;
       if (p.x < -pad || p.y < -pad || p.x > this.vp.w + pad || p.y > this.vp.h + pad) continue;
       let labelDy = 15; // отступ подписи от центра знака
-      let selR = 18;    // радиус рамки выбранного
+      let selR = 18;    // радиус рамки выбранного (круг — для точечных знаков)
+      let selW = 0, selH = 0; // рамка выбранного текста (прямоугольник)
 
       if (isCustom) {
         // Пользовательский PNG-знак: размер привязан к масштабу карты
@@ -555,28 +557,36 @@ class MarkerStore {
       } else if (isText) {
         // Текстовая метка (как в draw.io): на карте — сам текст,
         // размер в квадратах сетки → масштабируется вместе с картой.
-        // Многострочный текст: перенос строки только по Enter.
+        // Шрифт/начертание — из карточки (Arial / Times New Roman, Ж/К/Ч).
         const c = MARKER_COLORS[m.color] || '#e5484d';
-        const lines = MarkerStore._lines(m.label);
-        const lineH = fontPx * 1.2;
-        ctx.font = `bold ${fontPx}px "Segoe UI", sans-serif`;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        if (m.rot) ctx.rotate(m.rot); // поворот вокруг центра текста
+        ctx.font = MarkerStore._fontCss(m, tm.fontPx);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.lineJoin = 'round';
-        let maxW = fontPx;
-        for (const ln of lines) maxW = Math.max(maxW, ctx.measureText(ln).width);
-        lines.forEach((ln, i) => {
-          const ly = p.y + (i - (lines.length - 1) / 2) * lineH;
+        tm.lines.forEach((ln, i) => {
+          const ly = (i - (tm.lines.length - 1) / 2) * tm.lineH;
           if (m.outline !== false) { // чёрную обводку можно отключить в карточке
-            ctx.lineWidth = Math.max(fontPx / 7, 2);
+            ctx.lineWidth = Math.max(tm.fontPx / 7, 2);
             ctx.strokeStyle = 'rgba(15,20,26,0.85)';
-            ctx.strokeText(ln, p.x, ly);
+            ctx.strokeText(ln, 0, ly);
           }
           ctx.fillStyle = c;
-          ctx.fillText(ln, p.x, ly);
+          ctx.fillText(ln, 0, ly);
+          if (m.underline) { // подчёркивание (canvas его не умеет — рисуем линию)
+            const uw = ctx.measureText(ln).width;
+            ctx.beginPath();
+            ctx.moveTo(-uw / 2, ly + tm.fontPx * 0.45);
+            ctx.lineTo(uw / 2, ly + tm.fontPx * 0.45);
+            ctx.lineWidth = Math.max(tm.fontPx / 12, 1.2);
+            ctx.strokeStyle = c;
+            ctx.stroke();
+          }
         });
-        ctx.textBaseline = 'alphabetic';
-        selR = Math.max(maxW, lines.length * lineH) / 2 + 6;
+        ctx.restore();
+        selW = tm.w; selH = tm.h; // рамка выделения — прямоугольник по тексту
       } else {
         const c = MARKER_COLORS[m.color] || '#e5484d';
         ctx.save();
@@ -592,7 +602,7 @@ class MarkerStore {
       }
 
       // Рамка выбранного объекта: яркая — тёмная подложка + золотой пунктир.
-      // У знака (PNG) — квадрат по габаритам картинки (как рамка у фигур),
+      // У знака (PNG) и текста — квадрат по габаритам (как рамка у фигур),
       // у остальных точечных маркеров — круг.
       if (m.id === selectedId) {
         if (isCustom) {
@@ -603,6 +613,18 @@ class MarkerStore {
           ctx.translate(p.x, p.y);
           if (m.rot) ctx.rotate(m.rot);
           const rx = -wS / 2 - 6, ry = -hS / 2 - 6, rw = wS + 12, rh = hS + 12;
+          ctx.strokeStyle = 'rgba(15,20,26,0.9)'; ctx.lineWidth = 5.5;
+          ctx.strokeRect(rx, ry, rw, rh);
+          ctx.setLineDash([6, 4]);
+          ctx.strokeStyle = '#ffd54a'; ctx.lineWidth = 2.6;
+          ctx.strokeRect(rx, ry, rw, rh);
+          ctx.setLineDash([]);
+          ctx.restore();
+        } else if (isText) {
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          if (m.rot) ctx.rotate(m.rot);
+          const rx = -selW / 2 - 6, ry = -selH / 2 - 6, rw = selW + 12, rh = selH + 12;
           ctx.strokeStyle = 'rgba(15,20,26,0.9)'; ctx.lineWidth = 5.5;
           ctx.strokeRect(rx, ry, rw, rh);
           ctx.setLineDash([6, 4]);
@@ -670,15 +692,13 @@ class MarkerStore {
 
   /**
    * Экранная позиция ручки вращения (над объектом, с учётом m.rot)
-   * или null, если вращение не поддерживается (текстовая метка)
-   * или объект зафиксирован замком.
+   * или null, если объект зафиксирован замком.
    * Ручка стоит в 26 px над ВЕРХНЕЙ КРОМКОЙ объекта (а не над центром
    * по длинной стороне) — у широких фигур не «улетает» далеко вверх.
    * Возвращает {x, y, cx, cy, edge, halfH}: ручка + центр + радиусы.
    */
   rotationHandle(m) {
     if (m.locked) return null;
-    if (!m.shape && m.type === 'text') return null;
     const c = this.rotCenter(m);
     let edge, halfH;
     if (m.shape) {
@@ -690,6 +710,10 @@ class MarkerStore {
       const wS = this.customScreenSize(m);
       halfH = sym && sym.w ? (wS * sym.h / sym.w) / 2 : wS / 2;
       edge = Math.max(wS / 2, halfH);
+    } else if (m.type === 'text') {
+      const tm = this.textMetrics(m);
+      halfH = tm.h / 2;
+      edge = Math.max(tm.w / 2, halfH);
     } else {
       edge = 16; halfH = 12;
     }
@@ -705,19 +729,24 @@ class MarkerStore {
    * Ручки изменения размера выбранного объекта (экранные координаты,
    * с учётом поворота). Для линии/стрелки — две конечные точки,
    * для остальных фигур — 8 ручек рамки (углы + середины сторон),
-   * для знаков (PNG) — 4 угловые ручки (масштаб равномерный).
-   * У зафиксированного замком объекта и у текстовых меток ручек нет.
+   * для знаков (PNG) и текста — 4 угловые ручки (масштаб равномерный).
+   * У зафиксированного замком объекта ручек нет.
    */
   resizeHandles(s) {
     if (s.locked) return [];
     const c = this.rotCenter(s);
     const rot = pt => s.rot ? MarkerStore._rotPt(pt.x, pt.y, c.x, c.y, s.rot) : pt;
     if (!s.shape) {
-      if (s.type !== 'custom') return [];
-      const sym = this.symbolByKey(s.symbol);
-      const wS = this.customScreenSize(s);
-      const hS = sym && sym.w ? wS * sym.h / sym.w : wS;
-      const hw = wS / 2, hh = hS / 2;
+      let hw, hh;
+      if (s.type === 'custom') {
+        const sym = this.symbolByKey(s.symbol);
+        const wS = this.customScreenSize(s);
+        const hS = sym && sym.w ? wS * sym.h / sym.w : wS;
+        hw = wS / 2; hh = hS / 2;
+      } else if (s.type === 'text') {
+        const tm = this.textMetrics(s);
+        hw = tm.w / 2; hh = tm.h / 2;
+      } else return [];
       return [
         { id: 'nw', x: c.x - hw, y: c.y - hh }, { id: 'ne', x: c.x + hw, y: c.y - hh },
         { id: 'se', x: c.x + hw, y: c.y + hh }, { id: 'sw', x: c.x - hw, y: c.y + hh }
@@ -757,6 +786,18 @@ class MarkerStore {
       s.size = Math.max(0.05, orig.size * d1 / d0); // минимум 50 м
       return;
     }
+    if (!s.shape && s.type === 'text') {
+      // Текст: равномерный масштаб за угловую ручку — как у знака,
+      // но диагональ рамки считается по реальным метрикам при исходном размере
+      const saved = s.size; s.size = orig.size;
+      const tm0 = this.textMetrics(s);
+      s.size = saved;
+      const pps = this.cal.pixelsPerSquare() * this.vp.scale;
+      const d0 = Math.hypot(tm0.w / 2, tm0.h / 2) / pps || 1e-9; // полудиагональ, квадраты
+      const d1 = Math.hypot(g.X - s.X, g.Y - s.Y);
+      s.size = Math.max(0.05, orig.size * d1 / d0); // минимум 50 м
+      return;
+    }
     if (handle === 'p1') { s.X1 = g.X; s.Y1 = g.Y; return; }
     if (handle === 'p2') { s.X2 = g.X; s.Y2 = g.Y; return; }
     // исходная нормализованная рамка
@@ -792,6 +833,34 @@ class MarkerStore {
   /** Строки многострочного текста (переносы только по Enter). */
   static _lines(text) {
     return String(text).split('\n');
+  }
+
+  /** CSS-font текстовой метки: шрифт (Arial/Times New Roman), Ж/К. */
+  static _fontCss(m, px) {
+    const fam = m.font === 'times' ? '"Times New Roman", serif' : 'Arial, sans-serif';
+    return `${m.italic ? 'italic ' : ''}${m.bold === false ? '' : 'bold '}${px}px ${fam}`;
+  }
+
+  /** Общий контекст для measureText вне отрисовки (hitTest, ручки). */
+  static _measureCtx() {
+    if (!MarkerStore._mctx)
+      MarkerStore._mctx = document.createElement('canvas').getContext('2d');
+    return MarkerStore._mctx;
+  }
+
+  /**
+   * Метрики текстовой метки в экранных px: точная ширина через measureText
+   * (зависит от шрифта и начертания), высота по строкам.
+   */
+  textMetrics(m) {
+    const fontPx = Math.max((m.size || 0.3) * this.cal.pixelsPerSquare() * this.vp.scale, 6);
+    const ctx = MarkerStore._measureCtx();
+    ctx.font = MarkerStore._fontCss(m, fontPx);
+    const lines = MarkerStore._lines(m.label || '');
+    let w = fontPx;
+    for (const ln of lines) w = Math.max(w, ctx.measureText(ln).width);
+    const lineH = fontPx * 1.2;
+    return { fontPx, lines, lineH, w, h: lines.length * lineH };
   }
 
   /**

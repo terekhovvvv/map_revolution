@@ -163,6 +163,56 @@ async function main() {
       "JSON.stringify(App.markers.markers.find(m => m.type === 'point').label)"));
     await evalJs("document.getElementById('mpClose').click()");
 
+    // 4. Текст: карточка со шрифтом и Ж/К/Ч, ручка поворота, угловые ручки размера
+    await click(800, 300); // открываем карточку первого текста кликом по нему
+    await sleep(250);
+    const fontRowVisible = await evalJs(
+      "!document.getElementById('mpFontRow').classList.contains('hidden')");
+    const rotRowVisible = await evalJs(
+      "!document.getElementById('mpRotRow').classList.contains('hidden')");
+    console.log('строка шрифта видна:', fontRowVisible, '| строка поворота видна:', rotRowVisible);
+    if (!fontRowVisible || !rotRowVisible)
+      throw new Error('ПРОВАЛ: карточка текста без шрифта/поворота');
+    // Times New Roman + курсив + подчёркнутый, жирный выключить (он по умолчанию включён)
+    await evalJs(`(() => {
+      const sel = document.getElementById('mpFont');
+      sel.value = 'times'; sel.dispatchEvent(new Event('change'));
+    })()`);
+    await evalJs("document.getElementById('mpItalic').click()");
+    await evalJs("document.getElementById('mpUnderline').click()");
+    await evalJs("document.getElementById('mpBold').click()");
+    await sleep(200);
+    const styled = JSON.parse(await evalJs(
+      "JSON.stringify(App.markers.markers.find(m => m.label.startsWith('1-й')))"));
+    console.log('стиль текста:', JSON.stringify(
+      { font: styled.font, bold: styled.bold, italic: styled.italic, underline: styled.underline }));
+    if (styled.font !== 'times' || styled.bold !== false || !styled.italic || !styled.underline)
+      throw new Error('ПРОВАЛ: стиль текста не применился');
+    // ручка поворота и 4 угловые ручки размера у текста
+    const handles = JSON.parse(await evalJs(`(() => {
+      const m = App.markers.markers.find(x => x.label.startsWith('1-й'));
+      return JSON.stringify({
+        rot: !!App.markers.rotationHandle(m),
+        resize: App.markers.resizeHandles(m).map(h => h.id)
+      });
+    })()`));
+    console.log('ручки текста:', JSON.stringify(handles));
+    if (!handles.rot || handles.resize.join(',') !== 'nw,ne,se,sw')
+      throw new Error('ПРОВАЛ: у текста нет ручек поворота/размера');
+    // поворот текста вводом градусов в карточке
+    await evalJs(`(() => {
+      const inp = document.getElementById('mpRotInput');
+      inp.value = '30'; inp.dispatchEvent(new Event('input'));
+    })()`);
+    await sleep(200);
+    const rotDeg = await evalJs(
+      "Math.round(App.markers.markers.find(m => m.label.startsWith('1-й')).rot * 180 / Math.PI)");
+    console.log('текст повёрнут на:', rotDeg, '°');
+    if (rotDeg !== 30) throw new Error('ПРОВАЛ: поворот текста не сработал');
+    // обводка у первого текста осталась включённой (по умолчанию)
+    console.log('обводка первого текста:', await evalJs(
+      "App.markers.markers.find(m => m.label.startsWith('1-й')).outline !== false"));
+
     const shot = await send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(OUT, Buffer.from(shot.result.data, 'base64'));
     console.log('скриншот сохранён:', OUT);

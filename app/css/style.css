@@ -447,6 +447,11 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
   cursor: pointer; user-select: none;
 }
 .popover .check-row input { accent-color: var(--gold-soft); }
+/* Шрифт и форматирование текстовой метки (Ж/К/Ч) */
+#mpFont { flex: 1; min-width: 0; }
+.fmt-btns { display: flex; gap: 4px; }
+.fmt-btns button { padding: 3px 9px; }
+.fmt-btns button.active { border-color: var(--gold); color: var(--gold); }
 .popover .buttons { justify-content: flex-end; flex-wrap: wrap; }
 #mpCoords { margin-bottom: 5px; font-variant-numeric: tabular-nums; }
 

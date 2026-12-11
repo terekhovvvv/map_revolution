@@ -943,8 +943,9 @@ function bindEvents() {
         const g = App.cal.pixelToGrid(img.x, img.y);
         App.markers.resizeShape(s, rz.handle, g, rz.orig);
         rz.moved = true;
-        // у знака ползунок размера в открытой карточке следует за ручкой
-        if (!s.shape && s.type === 'custom' && App.selectedMarker === s.id &&
+        // у знака и текста ползунок размера в открытой карточке следует за ручкой
+        if (!s.shape && (s.type === 'custom' || s.type === 'text') &&
+            App.selectedMarker === s.id &&
             !$('markerPop').classList.contains('hidden')) {
           const sizeM = Math.round(s.size * App.cal.metersPerSquare);
           const slider = $('mpSize');
@@ -1563,9 +1564,12 @@ function showMarkerPop(m) {
     const [p1, p2] = App.markers.shapeScreenPts(m);
     bx0 = Math.min(p1.x, p2.x); bx1 = Math.max(p1.x, p2.x);
     by0 = Math.min(p1.y, p2.y);
+  } else if (m.type === 'text') {
+    // карточка сбоку от реальной рамки текста (measureText)
+    const tm = App.markers.textMetrics(m);
+    bx0 = s.x - tm.w / 2 - 6; bx1 = s.x + tm.w / 2 + 6; by0 = s.y - tm.h / 2 - 6;
   } else {
-    const r = m.type === 'custom' ? App.markers.customScreenSize(m) / 2
-      : m.type === 'text' ? 60 : 22;
+    const r = m.type === 'custom' ? App.markers.customScreenSize(m) / 2 : 22;
     bx0 = s.x - r; bx1 = s.x + r; by0 = s.y - r;
   }
   let left = bx1 + 24;                                   // справа от объекта
@@ -1621,8 +1625,16 @@ function showMarkerPop(m) {
   // Чекбокс чёрной обводки — только для текстовых меток
   $('mpOutlineRow').classList.toggle('hidden', m.type !== 'text');
   if (m.type === 'text') $('mpOutline').checked = m.outline !== false;
-  // Строка поворота — для всех объектов, кроме текстовых меток
-  $('mpRotRow').classList.toggle('hidden', !m.shape && m.type === 'text');
+  // Шрифт и начертание — только для текстовых меток (как в Word)
+  $('mpFontRow').classList.toggle('hidden', m.type !== 'text');
+  if (m.type === 'text') {
+    $('mpFont').value = m.font === 'times' ? 'times' : 'arial';
+    $('mpBold').classList.toggle('active', m.bold !== false);
+    $('mpItalic').classList.toggle('active', !!m.italic);
+    $('mpUnderline').classList.toggle('active', !!m.underline);
+  }
+  // Строка поворота — для всех объектов (у текста тоже есть ручка поворота)
+  $('mpRotRow').classList.remove('hidden');
   $('mpRotInput').value = String(((Math.round((m.rot || 0) * 180 / Math.PI) % 360) + 360) % 360);
   // Замок-иконка в шапке карточки
   updateLockBtn(m);
@@ -1657,6 +1669,7 @@ function hideMarkerPop() {
   $('markerPop').classList.add('hidden');
   $('mpSizeRow').classList.add('hidden');
   $('mpOutlineRow').classList.add('hidden');
+  $('mpFontRow').classList.add('hidden');
   $('mpRotRow').classList.add('hidden');
   if (App.selectedMarker !== null) {
     App.selectedMarker = null;
@@ -1761,6 +1774,31 @@ function bindMarkerUI() {
       requestRender();
     }
   });
+
+  // Шрифт текстовой метки: Arial / Times New Roman
+  $('mpFont').addEventListener('change', () => {
+    const m = App.markers.byId(App.selectedMarker);
+    if (m && m.type === 'text') {
+      History.push();
+      m.font = $('mpFont').value;
+      requestRender();
+    }
+  });
+
+  // Начертание текстовой метки: Ж (жирный), К (курсив), Ч (подчёркнутый)
+  // Жирный включён по умолчанию (m.bold === undefined → включён)
+  [['mpBold', 'bold', true], ['mpItalic', 'italic', false], ['mpUnderline', 'underline', false]]
+    .forEach(([id, prop, def]) => {
+      $(id).addEventListener('click', () => {
+        const m = App.markers.byId(App.selectedMarker);
+        if (!m || m.type !== 'text') return;
+        History.push();
+        const cur = m[prop] === undefined ? def : !!m[prop];
+        m[prop] = !cur;
+        $(id).classList.toggle('active', !cur);
+        requestRender();
+      });
+    });
 
   // Точный ввод угла поворота в градусах (в историю — одна запись на сеанс)
   $('mpRotInput').addEventListener('input', () => {
