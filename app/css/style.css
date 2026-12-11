@@ -460,7 +460,13 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
 .fmt-btns { display: flex; gap: 4px; }
 .fmt-btns button {
   width: 32px; height: 30px; padding: 0;
-  display: flex; align-items: center; justify-content: center;
+  position: relative;
+}
+/* Буквы Ж/К/Ч — жёсткое центрирование, чтобы метрики жирного/курсива
+   не сдвигали глиф (bold Ж иначе визуально «подпрыгивает») */
+.fmt-btns button > * {
+  position: absolute; top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
   line-height: 1;
 }
 .fmt-btns button.active { border-color: var(--gold); color: var(--gold); }
