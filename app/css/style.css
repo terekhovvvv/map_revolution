@@ -204,7 +204,7 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
   width: 205px;
   display: flex; flex-direction: column;
   padding: 14px;
-  max-height: calc(100vh - 110px); /* не выезжать за низ экрана */
+  max-height: calc(100vh - 152px); /* не налезать на вкладки листов снизу */
   overflow-y: auto;
   overflow-x: hidden;
 }
@@ -395,6 +395,22 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
 }
 #stCoords { min-width: 240px; }
 #stSquare { min-width: 120px; }
+
+/* Мини-кнопка замка — ПКМ по объекту (круглая, у курсора) */
+#lockPop {
+  position: fixed; z-index: 70;
+  padding: 4px;
+  background: rgba(20, 26, 16, 0.92);
+  border: 1px solid rgba(196, 186, 130, 0.4);
+  border-radius: 50%;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+}
+#lockPopBtn {
+  width: 40px; height: 40px;
+  padding: 0; font-size: 19px; line-height: 1;
+  border-radius: 50%;
+}
+#lockPopBtn.locked { background: var(--olive); }
 
 /* ─── Поповеры ────────────────────────────────────────────── */
 .popover { z-index: 60; width: 265px; padding: 15px; }

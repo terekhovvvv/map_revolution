@@ -813,6 +813,7 @@ function bindEvents() {
 
   cv.addEventListener('mousedown', e => {
     hideSearchResults();
+    hideLockPop(); // мини-замок гаснет при любой работе ЛКМ/СКМ по канве
     // Панорамирование: ЛКМ в режиме обзора или СКМ в любом режиме
     if (e.button === 1 || (e.button === 0 && App.mode === 'pan')) {
       drag = { startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false };
@@ -1057,7 +1058,9 @@ function bindEvents() {
           History.push();
           App.markers.addPencil(App.markerColor, ds.pts);
           toast(`${SHAPE_NAMES.pencil} добавлен`);
-          clearToolSelection(); // элемент перестаёт быть активным — карту можно двигать ЛКМ
+          // карандаш — липкий инструмент: остаётся активным, чтобы
+          // рисовать следующую линию без повторного выбора;
+          // сброс — Esc или выбор другого инструмента
         }
         requestRender();
         return;
@@ -1089,7 +1092,7 @@ function bindEvents() {
     requestRender();
   });
 
-  // Двойной клик — завершить линейку / снять замок с объекта
+  // Двойной клик — завершить линейку / открыть карточку объекта
   cv.addEventListener('dblclick', e => {
     if (App.mode === 'ruler') {
       e.preventDefault();
@@ -1102,24 +1105,38 @@ function bindEvents() {
       finishRuler();
       return;
     }
-    // Двойной клик по зафиксированному замком объекту (в любом режиме):
-    // разблокировать и сразу открыть карточку редактирования
+    // Двойной клик по объекту (в любом режиме) — переход к редактированию.
+    // Зафиксированный замком объект при этом разблокируется.
     if (!App.cal.isReady) return;
     const hit = App.markers.hitTest(e.clientX, e.clientY);
-    if (hit && hit.locked) {
+    if (!hit) return;
+    if (hit.locked) {
       History.push();
       hit.locked = false;
       showMarkerPop(hit);
       toast('Объект разблокирован');
       requestRender();
+    } else {
+      showMarkerPop(hit);
     }
   });
 
   // ПКМ — завершить линейку / отменить протяжку фигуры / закрыть поповер
   cv.addEventListener('contextmenu', e => {
     e.preventDefault();
-    if (App.mode === 'ruler') finishRuler();
+    hideLockPop();
+    if (App.mode === 'ruler') {
+      // ПКМ завершает замер — и сразу обзор, чтобы двигать карту
+      finishRuler();
+      setMode('pan');
+    }
     else if (App.drawingShape) { App.drawingShape = null; requestRender(); }
+    else if (App.cal.isReady) {
+      // ПКМ по объекту — мини-кнопка замка рядом с курсором
+      const hit = App.markers.hitTest(e.clientX, e.clientY);
+      if (hit) showLockPop(hit, e.clientX, e.clientY);
+      else hideMarkerPop();
+    }
     else hideMarkerPop();
   });
 
@@ -1134,6 +1151,7 @@ function bindEvents() {
     }
     if (e.key === 'Escape') {
       hideSearchResults();
+      hideLockPop();
       if (App.rotating) {
         // отмена вращения — вернуть исходный угол
         const m = App.markers.byId(App.rotating.id);
@@ -1158,6 +1176,9 @@ function bindEvents() {
       else if (App.dragObj) { App.dragObj = null; requestRender(); }
       else if (App.eraserBox) { App.eraserBox = null; requestRender(); }
       else if (App.mode === 'eraser') setMode('pan');
+      // липкий карандаш: Esc снимает инструмент (если не открыта карточка)
+      else if (App.shapeType === 'pencil' &&
+               $('markerPop').classList.contains('hidden')) clearToolSelection();
       else hideMarkerPop();
     }
     if (e.key === 'Enter' && document.activeElement === $('searchInput')) doSearch();
@@ -1593,6 +1614,24 @@ function updateLockBtn(m) {
   $('mpLock').classList.toggle('locked', !!m.locked);
 }
 
+/**
+ * Мини-кнопка замка по ПКМ на объекте (в любом режиме):
+ * круглая кнопка у курсора — переключает фиксацию объекта,
+ * не открывая карточку. Замок в карточке при этом тоже остаётся.
+ */
+function showLockPop(m, x, y) {
+  const pop = $('lockPop');
+  pop.dataset.markerId = m.id;
+  $('lockPopBtn').textContent = m.locked ? '🔒' : '🔓';
+  $('lockPopBtn').classList.toggle('locked', !!m.locked);
+  pop.classList.remove('hidden');
+  // у курсора, не за краями экрана
+  const w = pop.offsetWidth || 48, h = pop.offsetHeight || 48;
+  pop.style.left = Math.max(8, Math.min(x + 14, window.innerWidth - w - 8)) + 'px';
+  pop.style.top = Math.max(8, Math.min(y + 14, window.innerHeight - h - 8)) + 'px';
+}
+function hideLockPop() { $('lockPop').classList.add('hidden'); }
+
 function hideMarkerPop() {
   $('markerPop').classList.add('hidden');
   $('mpSizeRow').classList.add('hidden');
@@ -1737,6 +1776,21 @@ function bindMarkerUI() {
     toast(m.locked
       ? 'Объект зафиксирован: клики в режиме обозначений проходят насквозь'
       : 'Объект снова доступен для редактирования');
+  });
+
+  // Кнопка мини-замка (ПКМ по объекту): переключает и остаётся открытой
+  $('lockPopBtn').addEventListener('click', () => {
+    const m = App.markers.byId(+$('lockPop').dataset.markerId);
+    if (!m) { hideLockPop(); return; }
+    History.push();
+    m.locked = !m.locked;
+    $('lockPopBtn').textContent = m.locked ? '🔒' : '🔓';
+    $('lockPopBtn').classList.toggle('locked', !!m.locked);
+    // синхронизировать замок в карточке, если открыта карточка этого объекта
+    if (App.selectedMarker === m.id &&
+        !$('markerPop').classList.contains('hidden')) updateLockBtn(m);
+    requestRender();
+    toast(m.locked ? 'Объект зафиксирован' : 'Объект разблокирован');
   });
 
   $('mpDelete').addEventListener('click', () => {
