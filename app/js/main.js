@@ -1847,6 +1847,16 @@ function bindMarkerUI() {
     toast(`Экспортировано: страниц ${payload.pages.length}, знаков ${payload.markers.length}, фигур ${payload.shapes.length}`);
   });
 
+  // Экспорт видимой карты со всеми обозначениями в PNG (то, что на экране)
+  $('btnExportPng').addEventListener('click', () => {
+    const a = document.createElement('a');
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-');
+    a.href = App.canvas.toDataURL('image/png');
+    a.download = `karta_${stamp}.png`;
+    a.click();
+    toast('Карта экспортирована в PNG');
+  });
+
   // Импорт из JSON-файла (заменяет текущую обстановку)
   $('btnImportMarkers').addEventListener('click', () => $('importInput').click());
   $('importInput').addEventListener('change', async e => {
