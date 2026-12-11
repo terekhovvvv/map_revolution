@@ -814,6 +814,47 @@ function bindEvents() {
   cv.addEventListener('mousedown', e => {
     hideSearchResults();
     hideLockPop(); // мини-замок гаснет при любой работе ЛКМ/СКМ по канве
+    // Выбранный объект редактируется из ЛЮБОГО режима (кроме линейки
+    // и ластика): ручка поворота, углы размера, перетаскивание.
+    // Двойной клик открывает карточку → объект сразу «живой».
+    if (e.button === 0 && App.selectedMarker !== null && App.cal.isReady &&
+        App.mode !== 'ruler' && App.mode !== 'eraser') {
+      const sel = App.markers.byId(App.selectedMarker);
+      if (sel && !sel.locked) {
+        const h = App.markers.rotationHandle(sel);
+        if (h && Math.hypot(e.clientX - h.x, e.clientY - h.y) <= 13) {
+          App.rotating = {
+            id: sel.id, cx: h.cx, cy: h.cy,
+            startAngle: Math.atan2(e.clientY - h.cy, e.clientX - h.cx),
+            objRot: sel.rot || 0, pre: History.snapshot(), moved: false
+          };
+          cv.setPointerCapture(e.pointerId);
+          return;
+        }
+        const rh = App.markers.resizeHandles(sel)
+          .find(hh => Math.hypot(e.clientX - hh.x, e.clientY - hh.y) <= 8);
+        if (rh) {
+          App.resizing = {
+            id: sel.id, handle: rh.id, pre: History.snapshot(), moved: false,
+            orig: sel.shape === 'pencil'
+              ? { pts: sel.pts.map(p => ({ ...p })) }
+              : sel.shape
+                ? { X1: sel.X1, Y1: sel.Y1, X2: sel.X2, Y2: sel.Y2 }
+                : { size: sel.size } // знак (PNG): масштабируем size
+          };
+          cv.setPointerCapture(e.pointerId);
+          return;
+        }
+        // Сам объект под курсором — перетаскивание (клик без сдвига
+        // просто перечитает карточку в mouseup)
+        const hit = App.markers.hitTest(e.clientX, e.clientY, true);
+        if (hit && hit.id === sel.id) {
+          App.dragObj = { id: sel.id, lastGrid: null, moved: false, pre: History.snapshot() };
+          cv.setPointerCapture(e.pointerId);
+          return;
+        }
+      }
+    }
     // Панорамирование: ЛКМ в режиме обзора или СКМ в любом режиме
     if (e.button === 1 || (e.button === 0 && App.mode === 'pan')) {
       drag = { startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false };
