@@ -1,5 +1,8 @@
 /* tour.js — режим обучения: пошаговый тур по интерфейсу БЕРЕСТА.
-   Затемнение экрана, золотая подсветка элемента, подсказка рядом.
+   Теория: затемнение, золотая подсветка элемента, подсказка рядом.
+   Практика: тур сам выбирает инструмент и ЖДЁТ, пока пользователь
+   выполнит действие (поставить знак, повернуть, измерить, удалить…).
+   Всё созданное на практике по завершении тура убирается автоматически.
    Запуск — кнопка «Пройти обучение» в справке. Esc — выход. */
 'use strict';
 
@@ -11,12 +14,22 @@ const Tour = (() => {
       document.getElementById('btnMarker').click();
   }
 
+  /** Последний добавленный маркер (для практических заданий). */
+  function lastMarker() {
+    return App.markers.markers[App.markers.markers.length - 1];
+  }
+  /** Всего объектов на листе (знаки/текст + фигуры) — для заданий на удаление. */
+  function objCount() {
+    return App.markers.markers.length + App.markers.shapes.length;
+  }
+
   const steps = [
+    /* ─── Теория ─── */
     { el: null, title: 'Добро пожаловать в обучение!',
-      text: 'За пару минут покажем все функции БЕРЕСТА. Листайте шаги кнопками «Назад» и «Далее». Esc или «Пропустить» — выход из обучения в любой момент.' },
+      text: 'Сначала коротко покажем интерфейс, а затем вы сами выполните практические задания: поставите знак, повернёте его, измерите расстояние и т.д. Листайте шаги кнопками «Назад» и «Далее». Esc или «Пропустить» — выход в любой момент.' },
 
     { el: '#toolbar', title: 'Панель инструментов',
-      text: 'Здесь режимы работы: Обзор, Линейка, Усл. обозначения, Ластик; отмена и повтор действий, «Вся карта», сетка и справка.' },
+      text: 'Режимы работы: Обзор, Линейка, Усл. обозначения, Ластик; отмена и повтор действий, «Вся карта», сетка и справка.' },
 
     { el: '#btnPan', title: 'Обзор',
       text: 'ЛКМ — перемещение карты, колесо мыши — масштаб (зум идёт от курсора). Это режим по умолчанию после каждого действия.' },
@@ -64,28 +77,142 @@ const Tour = (() => {
     { el: '#pageTabs', title: 'Страницы',
       text: 'Несколько листов, как в draw.io: «+» добавляет копию карты или чистый лист для схем (та же сетка, 1 квадрат = 1000 м). У каждой страницы своя обстановка.' },
 
+    /* ─── Практика ─── */
+    { el: null, title: 'Практика: теперь вы сами!',
+      text: 'Дальше 9 заданий. Программа сама выберет нужный инструмент — вам останется выполнить действие на карте. Кнопка «Далее» станет доступна, когда задание будет выполнено. Всё нанесённое на практике в конце обучения убирается автоматически.' },
+
+    { el: '#builtinSymSec', onEnter: openMarkerPanel,
+      title: 'Практика 1/9 · Поставьте знак',
+      text: 'Условный знак уже выбран в палитре слева. Кликните ЛКМ в любое место карты — знак встанет там, а рядом откроется его карточка.',
+      task: {
+        setup() {
+          const b = document.querySelector('#builtinPalette .msym');
+          if (b) b.click(); // выбираем первый встроенный знак
+          this.n0 = App.markers.markers.length;
+        },
+        check() { return App.markers.markers.length > this.n0; }
+      } },
+
+    { el: null, title: 'Практика 2/9 · Перетащите знак',
+      text: 'Зажмите ЛКМ на поставленном знаке и перетащите его в другое место карты.',
+      task: {
+        setup() { const m = lastMarker(); this.id = m.id; this.X = m.X; this.Y = m.Y; },
+        check() {
+          const m = App.markers.byId(this.id);
+          return m && Math.hypot(m.X - this.X, m.Y - this.Y) > 0.15;
+        }
+      } },
+
+    { el: null, title: 'Практика 3/9 · Поверните знак',
+      text: 'Кликните ЛКМ по знаку — он выделится золотой рамкой — и потяните круглую ручку над ним. Можно и в карточке: введите угол в градусах в поле «Поворот».',
+      task: {
+        setup() { this.id = lastMarker().id; },
+        check() {
+          const m = App.markers.byId(this.id);
+          return m && Math.abs(m.rot || 0) > 0.05;
+        }
+      } },
+
+    { el: null, title: 'Практика 4/9 · Измените размер знака',
+      text: 'Кликните ЛКМ по знаку и потяните один из золотых квадратиков по углам рамки — размер изменится равномерно. Размер привязан к масштабу карты: при зуме знак растёт вместе с местностью.',
+      task: {
+        setup() { const m = lastMarker(); this.id = m.id; this.s0 = m.size; },
+        check() {
+          const m = App.markers.byId(this.id);
+          return m && Math.abs(m.size - this.s0) / this.s0 > 0.1;
+        }
+      } },
+
+    { el: null, title: 'Практика 5/9 · Нарисуйте прямоугольник',
+      text: 'Инструмент «Прямоугольник» уже выбран. Зажмите ЛКМ на карте, протяните и отпустите — получится рамка-выделение района.',
+      task: {
+        setup() {
+          openMarkerPanel();
+          document.querySelector('[data-shape="rect"]').click();
+          this.n0 = App.markers.shapes.length;
+        },
+        check() { return App.markers.shapes.length > this.n0; }
+      } },
+
+    { el: null, title: 'Практика 6/9 · Поставьте текст',
+      text: 'Инструмент «Текст» уже выбран. Кликните ЛКМ по карте и в открывшейся карточке напишите подпись — например, своё имя. Текст можно повернуть, растянуть за углы и оформить шрифтом (Ж/К/Ч).',
+      task: {
+        setup() {
+          openMarkerPanel();
+          document.querySelector('[data-type="text"]').click();
+          this.n0 = App.markers.markers.length;
+        },
+        check() {
+          return App.markers.markers.length > this.n0 &&
+                 App.markers.markers.slice(this.n0)
+                   .some(m => m.type === 'text' && m.label.trim());
+        }
+      } },
+
+    { el: null, title: 'Практика 7/9 · Измерьте расстояние',
+      text: 'Включена линейка. Поставьте ЛКМ две-три точки на карте — длина каждого плеча подпишется на карте. Завершите замер клавишей Esc, двойным кликом или ПКМ.',
+      task: {
+        setup() {
+          document.getElementById('btnRuler').click();
+          this.n0 = App.ruler.saved.length;
+        },
+        check() { return App.ruler.saved.length > this.n0; }
+      } },
+
+    { el: null, title: 'Практика 8/9 · Удалите объект',
+      text: 'Кликните ЛКМ по тексту, который вы поставили, — он выделится рамкой — и нажмите клавишу Delete (или Backspace). Можно и ластиком с верхней панели.',
+      task: {
+        setup() {
+          document.getElementById('btnMarker').click(); // режим обозначений для выбора кликом
+          if (typeof clearToolSelection === 'function') clearToolSelection();
+          this.n0 = objCount();
+        },
+        check() { return objCount() < this.n0; }
+      } },
+
+    { el: null, title: 'Практика 9/9 · Отмените удаление',
+      text: 'Нажмите Ctrl+Z (или кнопку ↶ на верхней панели) — удалённый объект вернётся на карту.',
+      task: {
+        setup() { this.n0 = objCount(); },
+        check() { return objCount() > this.n0; }
+      } },
+
     { el: null, title: 'Обучение завершено!',
-      text: 'Кнопка «❓» на панели открывает справку и этот тур в любой момент. Удачной работы с БЕРЕСТА!' }
+      text: 'Вы освоили весь основной функционал БЕРЕСТА. Всё, что было нанесено на практике, сейчас убрано — карта осталась такой, как до обучения. Кнопка «❓» открывает справку и этот тур в любой момент. Удачной работы!' }
   ];
 
   let i = 0;
   let active = false;
+  let taskTimer = null;   // опрос выполнения практического задания
+  let taskDone = false;
+  let preTour = null;     // снапшот обстановки до тура (практика не оставляет следов)
   const $ = id => document.getElementById(id);
 
   function bind() {
     $('btnTourNext').addEventListener('click', () => {
+      const st = steps[i];
+      if (st.task && !taskDone) return; // задание не выполнено — дальше нельзя
       if (i >= steps.length - 1) end(); else { i++; show(); }
     });
     $('btnTourPrev').addEventListener('click', () => { if (i > 0) { i--; show(); } });
     $('btnTourSkip').addEventListener('click', end);
+    // capture-фаза: обработчик тура срабатывает ДО обработчика приложения,
+    // иначе линейка успевает завершиться и переключить режим в обзор —
+    // и Esc «выстрелит» по туру
     window.addEventListener('keydown', e => {
-      if (active && e.key === 'Escape') end();
-    });
+      if (active && e.key === 'Escape') {
+        // Esc в режиме линейки принадлежит линейке (завершение замера),
+        // иначе откат тура при выходе сотрёт только что сделанный замер
+        if (App.mode === 'ruler') return;
+        end();
+      }
+    }, true);
     window.addEventListener('resize', () => { if (active) show(); });
   }
 
   function start() {
     i = 0; active = true;
+    preTour = History.snapshot(); // запоминаем обстановку до практики
     $('tourOverlay').classList.remove('hidden');
     show();
   }
@@ -93,20 +220,48 @@ const Tour = (() => {
   function end() {
     if (!active) return;
     active = false;
+    stopTask();
     $('tourOverlay').classList.add('hidden');
+    // Убираем всё, нанесённое на практике: откат к снапшоту до тура,
+    // историю действий очищаем, чтобы Ctrl+Z не воскрешал учебные объекты
+    if (preTour) {
+      History._restore(preTour);
+      History.undoStack.length = 0;
+      History.redoStack.length = 0;
+      History.updateButtons();
+      preTour = null;
+    }
     // возвращаем режим обзора и убираем панель, открытую для тура
     if (App.mode === 'marker') $('btnPan').click();
   }
 
+  function stopTask() {
+    if (taskTimer) { clearInterval(taskTimer); taskTimer = null; }
+  }
+
+  /** Задание выполнено: золотая рамка подсказки, «Далее» доступна. */
+  function completeTask() {
+    stopTask();
+    taskDone = true;
+    $('tourTip').classList.add('done');
+    $('tourTitle').textContent = '✓ ' + steps[i].title;
+    $('btnTourNext').disabled = false;
+  }
+
   function show() {
+    stopTask();
+    taskDone = false;
     const st = steps[i];
     if (st.onEnter) st.onEnter();
     const spot = $('tourSpot'), tip = $('tourTip'), ov = $('tourOverlay');
+    tip.classList.remove('done');
     $('tourTitle').textContent = st.title;
     $('tourText').textContent = st.text;
     $('tourStepNum').textContent = `Шаг ${i + 1} из ${steps.length}`;
     $('btnTourPrev').disabled = i === 0;
-    $('btnTourNext').textContent = i === steps.length - 1 ? 'Завершить' : 'Далее →';
+    const next = $('btnTourNext');
+    next.textContent = i === steps.length - 1 ? 'Завершить' : 'Далее →';
+    next.disabled = !!st.task;
 
     const t = st.el && document.querySelector(st.el);
     const visible = t && t.offsetParent !== null && !t.closest('.hidden');
@@ -116,27 +271,41 @@ const Tour = (() => {
       rect = t.getBoundingClientRect();
       spot.classList.remove('hidden');
       ov.classList.remove('dim');
+      // на практике подсветка не затемняет карту — только золотая рамка
+      spot.classList.toggle('nodim', !!st.task);
       spot.style.left = (rect.left - 6) + 'px';
       spot.style.top = (rect.top - 6) + 'px';
       spot.style.width = (rect.width + 12) + 'px';
       spot.style.height = (rect.height + 12) + 'px';
     } else {
-      // шаг без привязки: просто затемнение и подсказка по центру
       spot.classList.add('hidden');
-      ov.classList.add('dim');
+      // шаги теории без привязки затемняют экран, практика — нет
+      ov.classList.toggle('dim', !st.task);
     }
-    positionTip(rect);
+    positionTip(rect, !!st.task);
+
+    if (st.task) {
+      st.task.setup();
+      taskTimer = setInterval(() => {
+        try { if (st.task.check()) completeTask(); } catch (e) { /* ждём */ }
+      }, 250);
+    }
   }
 
-  /** Подсказка рядом с подсветкой: справа → слева → снизу → сверху. */
-  function positionTip(rect) {
+  /**
+   * Подсказка рядом с подсветкой: справа → слева → снизу → сверху.
+   * Без подсветки: теория — по центру, практика — в правом нижнем углу,
+   * чтобы не мешать действиям на карте.
+   */
+  function positionTip(rect, isTask) {
     const tip = $('tourTip');
     tip.style.visibility = 'hidden';
     tip.style.left = '0px'; tip.style.top = '0px';
     const tw = tip.offsetWidth, th = tip.offsetHeight;
     let x, y;
     if (!rect) {
-      x = (innerWidth - tw) / 2; y = (innerHeight - th) / 2;
+      if (isTask) { x = innerWidth - tw - 24; y = innerHeight - th - 24; }
+      else { x = (innerWidth - tw) / 2; y = (innerHeight - th) / 2; }
     } else {
       if (rect.right + 20 + tw < innerWidth - 8) { x = rect.right + 20; y = rect.top; }
       else if (rect.left - 20 - tw > 8) { x = rect.left - 20 - tw; y = rect.top; }

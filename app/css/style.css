@@ -474,7 +474,7 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
 #mpCoords { margin-bottom: 5px; font-variant-numeric: tabular-nums; }
 
 /* ─── Режим обучения ────────────────────────────────────────── */
-#tourOverlay { position: fixed; inset: 0; z-index: 300; }
+#tourOverlay { position: fixed; inset: 0; z-index: 300; pointer-events: none; }
 #tourOverlay.dim { background: rgba(8, 12, 6, 0.62); }
 #tourSpot {
   position: absolute;
@@ -484,12 +484,17 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
   box-shadow: 0 0 0 9999px rgba(8, 12, 6, 0.62), 0 0 18px rgba(255, 213, 74, 0.35);
   transition: left .25s, top .25s, width .25s, height .25s;
 }
+/* на практике — только рамка без затемнения, карта остаётся яркой */
+#tourSpot.nodim { box-shadow: 0 0 18px rgba(255, 213, 74, 0.35); }
 #tourTip {
   position: absolute; z-index: 301;
   max-width: 340px; padding: 14px 15px;
+  pointer-events: auto; /* оверлей клики пропускает, подсказка — нет */
 }
 #tourTip b { color: var(--gold); letter-spacing: .04em; }
 #tourTip #tourText { margin: 7px 0 4px; font-size: 14px; line-height: 1.45; }
+/* задание выполнено — подсказка «загорается» золотом */
+#tourTip.done { border-color: var(--gold); box-shadow: 0 0 18px rgba(255, 213, 74, 0.3); }
 .tour-buttons { justify-content: flex-end; flex-wrap: wrap; }
 #tourStepNum { text-align: right; margin-top: 2px; }
 
