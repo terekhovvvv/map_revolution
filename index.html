@@ -80,7 +80,7 @@
   <!-- Знаки, загруженные пользователем: подраздел на каждую папку -->
   <div id="symbolPalette"></div>
   <div class="panel-title">Обстановка</div>
-  <div class="col">
+  <div class="col" id="envCol">
     <button id="btnExportMarkers">💾 Сохранить</button>
     <button id="btnImportMarkers">📂 Загрузить</button>
     <button id="btnExportPng">🖼 Экспорт PNG</button>
@@ -201,7 +201,25 @@
       <div class="help-item">Внизу слева — вкладки страниц, как в draw.io. «+» → «🗺 С картой» (второй экземпляр карты) или «▢ Чистый лист» — «бумага» с той же координатной сеткой для схем подразделений и линий связи: координаты и расстояния на листе осмысленны (1 квадрат = 1000 м).</div>
       <div class="help-item">У каждой страницы своя обстановка (знаки, фигуры, замеры); палитра своих знаков общая. Двойной клик по вкладке — переименовать, «×» — удалить страницу. В JSON экспортируются все страницы сразу.</div>
     </div>
-    <button id="btnHelpClose" class="primary">Продолжить</button>
+    <div class="row buttons help-buttons">
+      <button id="btnTour">🎓 Пройти обучение</button>
+      <button id="btnHelpClose" class="primary">Продолжить</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════ Режим обучения: подсветка + подсказка ═══════════ -->
+<div id="tourOverlay" class="hidden">
+  <div id="tourSpot" class="hidden"></div>
+  <div id="tourTip" class="panel">
+    <b id="tourTitle"></b>
+    <div id="tourText"></div>
+    <div class="row buttons tour-buttons">
+      <button id="btnTourSkip">Пропустить</button>
+      <button id="btnTourPrev">← Назад</button>
+      <button id="btnTourNext" class="primary">Далее →</button>
+    </div>
+    <div id="tourStepNum" class="hint"></div>
   </div>
 </div>
 
@@ -215,6 +233,7 @@
 <script src="app/js/tools.js"></script>
 <script src="app/js/builtin_symbols.js"></script>
 <script src="app/js/places.js"></script>
+<script src="app/js/tour.js"></script>
 <script src="app/js/main.js"></script>
 </body>
 </html>

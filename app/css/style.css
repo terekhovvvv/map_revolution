@@ -473,6 +473,26 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
 .popover .buttons { justify-content: flex-end; flex-wrap: wrap; }
 #mpCoords { margin-bottom: 5px; font-variant-numeric: tabular-nums; }
 
+/* ─── Режим обучения ────────────────────────────────────────── */
+#tourOverlay { position: fixed; inset: 0; z-index: 300; }
+#tourOverlay.dim { background: rgba(8, 12, 6, 0.62); }
+#tourSpot {
+  position: absolute;
+  border: 2px solid var(--gold);
+  border-radius: 10px;
+  /* «дырка» в затемнении: огромная тень гасит всё вокруг подсветки */
+  box-shadow: 0 0 0 9999px rgba(8, 12, 6, 0.62), 0 0 18px rgba(255, 213, 74, 0.35);
+  transition: left .25s, top .25s, width .25s, height .25s;
+}
+#tourTip {
+  position: absolute; z-index: 301;
+  max-width: 340px; padding: 14px 15px;
+}
+#tourTip b { color: var(--gold); letter-spacing: .04em; }
+#tourTip #tourText { margin: 7px 0 4px; font-size: 14px; line-height: 1.45; }
+.tour-buttons { justify-content: flex-end; flex-wrap: wrap; }
+#tourStepNum { text-align: right; margin-top: 2px; }
+
 /* ─── Тосты ───────────────────────────────────────────────── */
 #toast {
   position: fixed;
@@ -569,6 +589,8 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
 .help-sec:first-child { margin-top: 0; }
 .help-item { font-size: 14px; color: #d3d6c2; line-height: 1.6; margin: 4px 0; }
 .help-item b { color: var(--gold-soft); font-weight: 600; }
-#btnHelpClose { align-self: center; font-size: 15px; padding: 12px 38px; border-radius: 12px; }
+#btnHelpClose { font-size: 15px; padding: 12px 38px; border-radius: 12px; }
+.help-buttons { justify-content: center !important; margin: 10px 0 0; }
+.help-buttons #btnTour { font-size: 15px; padding: 12px 24px; border-radius: 12px; }
 
 @keyframes fadeScaleIn { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }

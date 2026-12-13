@@ -1688,6 +1688,13 @@ function bindMenuUI() {
   $('btnHelpClose').addEventListener('click', () => $('helpModal').classList.add('hidden'));
   // Кнопка «❓ Справка» в тулбаре открывает ту же инструкцию
   $('btnHelp').addEventListener('click', () => $('helpModal').classList.remove('hidden'));
+  // «Пройти обучение» — пошаговый тур по интерфейсу (Esc — выход)
+  $('btnTour').addEventListener('click', () => {
+    $('helpModal').classList.add('hidden');
+    $('mainMenu').classList.add('hidden');
+    Tour.start();
+  });
+  Tour.bind();
 }
 
 function bindMarkerUI() {
