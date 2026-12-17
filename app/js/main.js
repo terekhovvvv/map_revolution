@@ -167,6 +167,9 @@ function render() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (cal.isReady) {
     drawGridOverlay(ctx);
+    // Базовая подложка — под обстановкой; на «чистых листах» не нужна
+    if (activePage().kind !== 'blank')
+      App.markers.render(ctx, null, { showText: App.showText, base: true });
     drawHighlight(ctx);
     const hover = rulerHoverGrid();
     App.ruler.render(ctx, hover);
@@ -2310,6 +2313,23 @@ async function loadBuiltinMap() {
   applyFixedGrid();
 }
 
+/**
+ * Базовая подложка листа (app/data/base_overlay.json): рамка документа,
+ * надписи шапки и жёлтые эллипсы с названиями. Рисуется постоянным слоем
+ * под обстановкой на страницах карты; загрузка JSON-обстановок её
+ * не затирает. Файл отсутствует/битый — просто работаем без подложки.
+ */
+async function loadBaseOverlay() {
+  try {
+    const resp = await fetch('app/data/base_overlay.json');
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    App.markers.loadBase(await resp.json());
+    requestRender();
+  } catch (err) {
+    console.warn('Базовая подложка не загрузилась:', err);
+  }
+}
+
 function init() {
   App.canvas = $('map');
   App.ctx = App.canvas.getContext('2d');
@@ -2369,6 +2389,7 @@ function init() {
   buildSymbolPalette();
   bindPagesUI();
   renderPageTabs();
+  loadBaseOverlay();
 
   setMode('pan');
   updateStatus();
