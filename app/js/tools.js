@@ -444,6 +444,8 @@ class MarkerStore {
           if (m.bold === false) rec.bold = false;
           if (m.italic) rec.italic = true;
           if (m.underline) rec.underline = true;
+          // надпись-подпись подложки (жёлтая пилюля вместо текста)
+          if (m.pill === 'yellow') rec.pill = 'yellow';
         }
         // угол поворота знака (рад)
         if (Number.isFinite(m.rot)) rec.rot = m.rot;
@@ -586,7 +588,12 @@ class MarkerStore {
         // Текстовая метка (как в draw.io): на карте — сам текст,
         // размер в квадратах сетки → масштабируется вместе с картой.
         // Шрифт/начертание — из карточки (Arial / Times New Roman, Ж/К/Ч).
-        if (showText) { // галочка «Подписи» снята — текст не рисуем
+        if (m.pill === 'yellow') {
+          // надпись-подпись подложки: жёлтая пилюля с чёрным текстом
+          if (showText)
+            MarkerStore._drawLabelPill(ctx, m.label, p.x, p.y - 8, 'yellow');
+          selW = 60; selH = 17; // рамка выделения — по габаритам пилюли
+        } else if (showText) { // галочка «Подписи» снята — текст не рисуем
         const c = MARKER_COLORS[m.color] || '#e5484d';
         ctx.save();
         ctx.translate(p.x, p.y);
@@ -615,8 +622,8 @@ class MarkerStore {
           }
         });
         ctx.restore();
-        } // showText
         selW = tm.w; selH = tm.h; // рамка выделения — прямоугольник по тексту
+        } // showText
       } else {
         const c = MARKER_COLORS[m.color] || '#e5484d';
         ctx.save();

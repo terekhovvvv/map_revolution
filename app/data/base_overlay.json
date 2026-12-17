@@ -99,9 +99,10 @@
       "X": 31.48328077992872,
       "Y": 9.26484363687959,
       "label": "Чимбай",
-      "size": 0.5,
+      "size": 0.3,
       "outline": false,
-      "locked": true
+      "locked": true,
+      "pill": "yellow"
     },
     {
       "id": 102,
@@ -110,9 +111,10 @@
       "X": 35.14699847731305,
       "Y": 13.613682988429092,
       "label": "Текели",
-      "size": 0.5,
+      "size": 0.3,
       "outline": false,
-      "locked": true
+      "locked": true,
+      "pill": "yellow"
     },
     {
       "id": 103,
@@ -121,9 +123,10 @@
       "X": 36.69851221328561,
       "Y": 15.42274004446827,
       "label": "Бангиху",
-      "size": 0.5,
+      "size": 0.3,
       "outline": false,
-      "locked": true
+      "locked": true,
+      "pill": "yellow"
     },
     {
       "id": 104,
@@ -132,9 +135,10 @@
       "X": 34.41247007676519,
       "Y": 17.233181700737042,
       "label": "Дейнау",
-      "size": 0.5,
+      "size": 0.3,
       "outline": false,
-      "locked": true
+      "locked": true,
+      "pill": "yellow"
     },
     {
       "id": 105,
@@ -143,9 +147,10 @@
       "X": 25.831148528803077,
       "Y": 8.791151830350046,
       "label": "оз. Киш",
-      "size": 0.5,
+      "size": 0.3,
       "outline": false,
-      "locked": true
+      "locked": true,
+      "pill": "yellow"
     },
     {
       "id": 106,
@@ -154,9 +159,10 @@
       "X": 25.46471086885977,
       "Y": 3.710239058612198,
       "label": "Лянгус",
-      "size": 0.5,
+      "size": 0.3,
       "outline": false,
-      "locked": true
+      "locked": true,
+      "pill": "yellow"
     },
     {
       "id": 107,
@@ -165,9 +171,10 @@
       "X": 32.60975685398847,
       "Y": 9.939248004741259,
       "label": "Хенгха",
-      "size": 0.5,
+      "size": 0.3,
       "outline": false,
-      "locked": true
+      "locked": true,
+      "pill": "yellow"
     },
     {
       "id": 108,
@@ -176,9 +183,10 @@
       "X": 31.540901490991004,
       "Y": 15.64222569425247,
       "label": "Ербек",
-      "size": 0.5,
+      "size": 0.3,
       "outline": false,
-      "locked": true
+      "locked": true,
+      "pill": "yellow"
     },
     {
       "id": 109,
@@ -187,9 +195,10 @@
       "X": 31.378913295509342,
       "Y": 14.24080421985678,
       "label": "Шызкул",
-      "size": 0.5,
+      "size": 0.3,
       "outline": false,
-      "locked": true
+      "locked": true,
+      "pill": "yellow"
     },
     {
       "id": 110,
@@ -198,9 +207,10 @@
       "X": 28.15102372199794,
       "Y": 6.8834406961531585,
       "label": "Чардара",
-      "size": 0.5,
+      "size": 0.3,
       "outline": false,
-      "locked": true
+      "locked": true,
+      "pill": "yellow"
     },
     {
       "id": 111,
@@ -209,9 +219,10 @@
       "X": 30.203014273085365,
       "Y": 17.683758963567758,
       "label": "Куча",
-      "size": 0.5,
+      "size": 0.3,
       "outline": false,
-      "locked": true
+      "locked": true,
+      "pill": "yellow"
     },
     {
       "id": 112,
@@ -220,9 +231,10 @@
       "X": 32.675014740869024,
       "Y": 16.30191120209699,
       "label": "Донхан",
-      "size": 0.5,
+      "size": 0.3,
       "outline": false,
-      "locked": true
+      "locked": true,
+      "pill": "yellow"
     }
   ],
   "shapes": [],
