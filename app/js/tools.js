@@ -223,6 +223,12 @@ class MarkerStore {
     /** @type {{id:number,shape:string,color:string,X1:number,Y1:number,X2:number,Y2:number,label:string}[]} */
     this.shapes = [];
     /**
+     * Базовая подложка (app/data/base_overlay.json): постоянный слой
+     * под пользовательской обстановкой. Не редактируется, не попадает
+     * в hit-test / историю / экспорт, переживает загрузку JSON.
+     */
+    this.base = { markers: [], shapes: [] };
+    /**
      * Библиотека пользовательских знаков (PNG), загруженных пользователем.
      * @type {{key:string,name:string,dataUrl:string,w:number,h:number,img:HTMLImageElement}[]}
      */
@@ -491,14 +497,31 @@ class MarkerStore {
   }
 
   /**
+   * Загрузить базовую подложку из разобранного JSON (формат как у снапшота).
+   * Валидация переиспользуется из fromJSON/fromJSONShapes на временных
+   * массивах, чтобы не дублировать проверки полей.
+   */
+  loadBase(data) {
+    const keepM = this.markers, keepS = this.shapes, keepId = this._nextId;
+    this.markers = []; this.shapes = []; this._nextId = 1;
+    this.fromJSON(Array.isArray(data.markers) ? data.markers : []);
+    this.fromJSONShapes(Array.isArray(data.shapes) ? data.shapes : []);
+    this.base = { markers: this.markers, shapes: this.shapes };
+    this.markers = keepM; this.shapes = keepS; this._nextId = keepId;
+  }
+
+  /**
    * Отрисовка всех фигур и знаков в экранных координатах.
    * Фигуры рисуются под знаками (знаки остаются «поверх» обстановки).
    * @param {number|null} selectedId — подсветка выбранного объекта
-   * @param {{showText?: boolean}} [opts] — showText=false скрывает весь текст
-   *   (подписи под фигурами/знаками и сами текстовые метки)
+   * @param {{showText?: boolean, base?: boolean}} [opts] — showText=false
+   *   скрывает весь текст (подписи под фигурами/знаками и сами текстовые
+   *   метки); base=true рисует постоянную подложку вместо обстановки
    */
-  render(ctx, selectedId, { showText = true } = {}) {
-    for (const s of this.shapes) {
+  render(ctx, selectedId, { showText = true, base = false } = {}) {
+    const shapes = base ? this.base.shapes : this.shapes;
+    const markers = base ? this.base.markers : this.markers;
+    for (const s of shapes) {
       const [p1, p2] = this.shapeScreenPts(s);
       const minx = Math.min(p1.x, p2.x), maxx = Math.max(p1.x, p2.x);
       const miny = Math.min(p1.y, p2.y), maxy = Math.max(p1.y, p2.y);
@@ -516,13 +539,16 @@ class MarkerStore {
         MarkerStore.drawShape(ctx, s.shape, p1, p2, c, { selected: s.id === selectedId });
       ctx.restore();
 
-      // Подпись под фигурой (многострочная — переносы по Enter)
+      // Подпись под фигурой (многострочная — переносы по Enter).
+      // У жёлтых элипсов подложки — жёлтая пилюля с чёрным текстом
       if (s.label && showText) {
-        MarkerStore._drawLabelPill(ctx, s.label, (minx + maxx) / 2, maxy + 10);
+        const yellowPill = s.shape === 'ellipse' && s.color === 'yellow';
+        MarkerStore._drawLabelPill(ctx, s.label, (minx + maxx) / 2, maxy + 10,
+          yellowPill ? 'yellow' : 'dark');
       }
     }
 
-    for (const m of this.markers) {
+    for (const m of markers) {
       const p = this.screenPos(m);
       const isCustom = m.type === 'custom';
       const isText = m.type === 'text' && m.label; // текст рисуется самим текстом
@@ -903,10 +929,11 @@ class MarkerStore {
   }
 
   /**
-   * Пилюля-подпись с тёмным фоном; многострочная — строки друг под другом.
+   * Пилюля-подпись с фоном; многострочная — строки друг под другом.
    * (cx, top) — центр по X и верх пилюли в экранных координатах.
+   * style 'yellow' — жёлтый фон и чёрный текст (подписи на подложке).
    */
-  static _drawLabelPill(ctx, text, cx, top) {
+  static _drawLabelPill(ctx, text, cx, top, style = 'dark') {
     const lines = MarkerStore._lines(text);
     ctx.font = '12px "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
@@ -914,9 +941,9 @@ class MarkerStore {
     for (const ln of lines) w = Math.max(w, ctx.measureText(ln).width);
     w += 8;
     const h = 17 * lines.length;
-    ctx.fillStyle = 'rgba(15,20,26,0.78)';
+    ctx.fillStyle = style === 'yellow' ? 'rgba(255,212,59,0.92)' : 'rgba(15,20,26,0.78)';
     ctx.beginPath(); ctx.roundRect(cx - w / 2, top, w, h, 4); ctx.fill();
-    ctx.fillStyle = '#eaf1f8';
+    ctx.fillStyle = style === 'yellow' ? '#17130a' : '#eaf1f8';
     lines.forEach((ln, i) => ctx.fillText(ln, cx, top + 13 + i * 17));
   }
 
