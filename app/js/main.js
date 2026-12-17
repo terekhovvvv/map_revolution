@@ -40,7 +40,7 @@ const App = {
   rotating: null,              // {id,cx,cy,startAngle,objRot,pre,moved} — жест вращения
   resizing: null,              // {id,handle,orig,pre,moved} — жест растягивания рамки фигуры
   eraserBox: null,             // {x0,y0,x1,y1} — рамка множественного выделения ластика (экран)
-  _histArmed: { label: true, size: true, rot: true }, // одна запись в истории на сеанс правки
+  _histArmed: { label: true, rot: true }, // одна запись в истории на сеанс правки
 
   // Страницы (вкладки как в draw.io): у каждой своя обстановка
   pages: [{ id: 1, name: 'Карта', kind: 'map' }], // kind: 'map' | 'blank'
@@ -947,16 +947,6 @@ function bindEvents() {
         const g = App.cal.pixelToGrid(img.x, img.y);
         App.markers.resizeShape(s, rz.handle, g, rz.orig);
         rz.moved = true;
-        // у знака ползунок размера в открытой карточке следует за ручкой
-        if (!s.shape && s.type === 'custom' &&
-            App.selectedMarker === s.id &&
-            !$('markerPop').classList.contains('hidden')) {
-          const sizeM = Math.round(s.size * App.cal.metersPerSquare);
-          const slider = $('mpSize');
-          slider.value = Math.min(+slider.max, Math.max(+slider.min,
-            Math.round(sizeM / 50) * 50));
-          $('mpSizeVal').textContent = sizeM + ' м';
-        }
       }
     } else if (App.rotating) {
       // Вращение объекта за ручку: угол курсора относительно центра
@@ -1547,7 +1537,6 @@ function buildBuiltinPalette() {
 function showMarkerPop(m) {
   App.selectedMarker = m.id;
   App._histArmed.label = true; // следующая правка подписи/размера/угла — новая запись в истории
-  App._histArmed.size = true;
   App._histArmed.rot = true;
   // позиция поповера: у значка или у центра рамки фигуры
   let s;
@@ -1612,19 +1601,8 @@ function showMarkerPop(m) {
     $('mpCoords').textContent =
       `X: ${fmtCoord(m.X, mps)}  |  Y: ${fmtCoord(m.Y, mps)}   (кв. ${fmtSquareSnail(m.X, m.Y)})`;
   }
-  // Ползунок размера — только для пользовательских знаков
-  // (размер текста меняется растяжкой за угловые ручки рамки)
-  const sizeRow = $('mpSizeRow');
-  const sizable = m.type === 'custom';
-  sizeRow.classList.toggle('hidden', !sizable);
-  if (sizable) {
-    const slider = $('mpSize');
-    slider.min = 100; slider.max = 2000; slider.step = 50;
-    const step = +slider.step;
-    const sizeM = Math.round(m.size * mps / step) * step;
-    slider.value = Math.min(+slider.max, Math.max(+slider.min, sizeM));
-    $('mpSizeVal').textContent = Math.round(m.size * mps) + ' м';
-  }
+  // Ползунка размера нет: размер любого объекта меняется растяжкой
+  // за угловые ручки рамки (как у текста, так и у знаков)
   $('mpLabel').value = m.label;
   // Чекбокс чёрной обводки — только для текстовых меток
   $('mpOutlineRow').classList.toggle('hidden', m.type !== 'text');
@@ -1670,7 +1648,6 @@ function hideLockPop() { $('lockPop').classList.add('hidden'); }
 
 function hideMarkerPop() {
   $('markerPop').classList.add('hidden');
-  $('mpSizeRow').classList.add('hidden');
   $('mpOutlineRow').classList.add('hidden');
   $('mpFontRow').classList.add('hidden');
   $('mpRotRow').classList.add('hidden');
@@ -1740,16 +1717,21 @@ function bindMarkerUI() {
     toast(`Добавлено своих знаков: ${added}`);
   });
 
-  // Ползунок размера в поповере — меняет выбранный пользовательский знак.
-  // В историю попадает одна запись на весь жест (первая смена значения).
-  $('mpSize').addEventListener('input', () => {
-    const m = App.markers.byId(App.selectedMarker);
-    if (m && m.type === 'custom') {
-      if (App._histArmed.size) { History.push(); App._histArmed.size = false; }
-      m.size = +$('mpSize').value / App.cal.metersPerSquare;
-      $('mpSizeVal').textContent = $('mpSize').value + ' м';
-      requestRender();
-    }
+  // Ползунка размера нет — размер меняется угловыми ручками рамки.
+  // Кнопки слоёв в карточке: передний/задний план (как в ПКМ-меню)
+  $('mpFront').addEventListener('click', () => {
+    if (App.selectedMarker === null) return;
+    History.push();
+    App.markers.bringToFront(App.selectedMarker);
+    requestRender();
+    toast('Объект — на переднем плане');
+  });
+  $('mpBack').addEventListener('click', () => {
+    if (App.selectedMarker === null) return;
+    History.push();
+    App.markers.sendToBack(App.selectedMarker);
+    requestRender();
+    toast('Объект — на заднем плане');
   });
 
   // Выбор цвета знака: основные 4 + раскрываемый ряд остальных цветов радуги

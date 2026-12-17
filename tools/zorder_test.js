@@ -127,6 +127,20 @@ async function main() {
     console.log('порядок после «на передний план»:', order);
     if (order !== '101,102') fail('z-порядок не изменился (передний план)');
 
+    // Кнопки слоёв в карточке объекта работают так же, как ПКМ-меню
+    await evalJs("showMarkerPop(App.markers.byId(101))");
+    await sleep(250);
+    if (await evalJs("document.getElementById('markerPop').classList.contains('hidden')"))
+      fail('карточка не открылась');
+    await evalJs("document.getElementById('mpFront').click()");
+    await sleep(150);
+    order = await evalJs("App.markers.shapes.map(s => s.id).join(',')");
+    console.log('порядок после «На передний план» в карточке:', order);
+    if (order !== '102,101') fail('кнопка слоя в карточке не сработала');
+    await evalJs("History.undo()");
+    await evalJs("document.getElementById('mpClose').click()");
+    await sleep(150);
+
     // Замок через меню: текст кнопки переключается, меню остаётся открытым
     await rclick(Math.round(pt.x), Math.round(pt.y));
     await evalJs("document.getElementById('lockPopBtn').click()");
@@ -138,9 +152,9 @@ async function main() {
     if (await evalJs("document.getElementById('lockPop').classList.contains('hidden')"))
       fail('меню замка должно оставаться открытым');
 
-    // Откат: Ctrl+Z трижды (замок, front, back) → порядок и замок исходные
+    // Откат: Ctrl+Z четырежды (замок, front из карточки, front, back)
     await evalJs("document.getElementById('lockPop').classList.add('hidden')");
-    for (let i = 0; i < 3; i++) await evalJs('History.undo()');
+    for (let i = 0; i < 4; i++) await evalJs('History.undo()');
     await sleep(200);
     order = await evalJs("App.markers.shapes.map(s => s.id).join(',')");
     const lockedAfter = await evalJs("App.markers.byId(102).locked");

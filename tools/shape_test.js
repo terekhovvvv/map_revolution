@@ -183,7 +183,7 @@ async function main() {
     console.log('текст:', await evalJs(
       "JSON.stringify(App.markers.markers.find(m => m.type === 'text'))"));
     console.log('sizeRow для текста скрыт:', await evalJs(
-      "document.getElementById('mpSizeRow').classList.contains('hidden')"));
+      "!document.getElementById('mpSizeRow')"));
     // размер текста — только растяжкой: тянем угловую ручку se вдвое дальше от центра
     const hse = JSON.parse(await evalJs(`(() => {
       const m = App.markers.markers.find(x => x.type === 'text');
@@ -229,15 +229,28 @@ async function main() {
     await click(700, 200);   // клик по знаку → поповер
     await sleep(250);
     console.log('поповер знака:', await evalJs(
-      "document.getElementById('mpTitle').textContent + ' | sizeRow виден: ' + " +
-      "!document.getElementById('mpSizeRow').classList.contains('hidden')"));
-    // слайдер в поповере: 500 м → 1200 м
-    await evalJs(`(() => {
-      const s = document.getElementById('mpSize');
-      s.value = 1200; s.dispatchEvent(new Event('input'));
-    })()`);
-    console.log('новый размер, м:', await evalJs(
-      "Math.round(App.markers.markers.find(m => m.type === 'custom').size * App.cal.metersPerSquare)"));
+      "document.getElementById('mpTitle').textContent + ' | ползунка размера нет: ' + " +
+      "!document.getElementById('mpSizeRow')"));
+    // размер знака — растяжкой за угловую ручку se (вдвое дальше от центра)
+    // работаем строго с выбранным знаком (клики ставят/выделяют верхний)
+    const hse2 = JSON.parse(await evalJs(`(() => {
+      const m = App.markers.byId(App.selectedMarker);
+      const h = App.markers.resizeHandles(m).find(hh => hh.id === 'se');
+      const c = App.markers.rotCenter(m);
+      return JSON.stringify({ id: m.id, hx: h.x, hy: h.y, cx: c.x, cy: c.y });
+    })()`));
+    console.log('ручка se знака #' + hse2.id + ':', Math.round(hse2.hx), Math.round(hse2.hy));
+    await mouse('mousePressed', hse2.hx, hse2.hy, { clickCount: 1 });
+    await mouse('mouseMoved', hse2.cx + (hse2.hx - hse2.cx) * 2, hse2.cy + (hse2.hy - hse2.cy) * 2);
+    await sleep(120);
+    await mouse('mouseReleased', hse2.cx + (hse2.hx - hse2.cx) * 2,
+      hse2.cy + (hse2.hy - hse2.cy) * 2, { clickCount: 1 });
+    await sleep(200);
+    const signSizeM = await evalJs(
+      "Math.round(App.markers.byId(" + hse2.id + ").size * App.cal.metersPerSquare)");
+    console.log('размер знака после растяжки, м:', signSizeM);
+    if (!(signSizeM > 900))
+      throw new Error('ПРОВАЛ: растяжка знака за угол не сработала');
     console.log('экспорт symbols:', await evalJs("App.markers.symbolsToJSON().length"));
     await evalJs("document.getElementById('mpClose').click()");
 
