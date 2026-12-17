@@ -3,3 +3,6 @@ node_modules/
 *_test.png
 runtime/
 beresta_portable.zip
+
+# Индекс codegraph (локальная база графа кода)
+.codegraph/

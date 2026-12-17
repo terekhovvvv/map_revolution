@@ -49,7 +49,8 @@ const App = {
   _nextPageId: 2,
 
   highlight: null,             // {kind:'square'|'point', X, Y, until} | {kind:'points', pts:[{X,Y}], until}
-  showGrid: false              // поверх скана: расчётная сетка для визуальной проверки
+  showGrid: false,             // поверх скана: расчётная сетка для визуальной проверки
+  showText: true               // текст на карте: подписи под знаками/фигурами и текстовые метки
 };
 
 /* ─────────── Утилиты ─────────── */
@@ -169,7 +170,7 @@ function render() {
     drawHighlight(ctx);
     const hover = rulerHoverGrid();
     App.ruler.render(ctx, hover);
-    App.markers.render(ctx, App.selectedMarker);
+    App.markers.render(ctx, App.selectedMarker, { showText: App.showText });
     drawShapePreview(ctx);
     drawEraserCursor(ctx);
     drawEraserBox(ctx);
@@ -2336,6 +2337,11 @@ function init() {
   $('btnGrid').addEventListener('click', () => {
     App.showGrid = !App.showGrid;
     $('btnGrid').classList.toggle('active', App.showGrid);
+    requestRender();
+  });
+  // Галочка «Подписи» — скрыть/показать весь текст на карте
+  $('chkText').addEventListener('change', () => {
+    App.showText = $('chkText').checked;
     requestRender();
   });
   $('btnSearch').addEventListener('click', doSearch);

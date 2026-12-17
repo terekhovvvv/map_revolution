@@ -140,6 +140,21 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
   flex-wrap: wrap;
 }
 
+/* Галочка «Подписи» в тулбаре — по виду как кнопка */
+.tb-check {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 38px; padding: 0 13px;
+  background: rgba(196, 186, 130, 0.1);
+  border: 1px solid rgba(196, 186, 130, 0.28);
+  border-radius: 9px;
+  font-size: 14px; letter-spacing: 0.02em;
+  cursor: pointer; user-select: none;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s;
+}
+.tb-check:hover { background: rgba(196, 186, 130, 0.2); border-color: rgba(196, 186, 130, 0.5); }
+.tb-check input { accent-color: var(--olive-bright); cursor: pointer; }
+
 /* Тулбар и поиск — строго на одном уровне и одной высоты */
 #toolbar, #searchPanel { min-height: 62px; box-sizing: border-box; }
 #toolbar button, #searchPanel button {

@@ -494,8 +494,10 @@ class MarkerStore {
    * Отрисовка всех фигур и знаков в экранных координатах.
    * Фигуры рисуются под знаками (знаки остаются «поверх» обстановки).
    * @param {number|null} selectedId — подсветка выбранного объекта
+   * @param {{showText?: boolean}} [opts] — showText=false скрывает весь текст
+   *   (подписи под фигурами/знаками и сами текстовые метки)
    */
-  render(ctx, selectedId) {
+  render(ctx, selectedId, { showText = true } = {}) {
     for (const s of this.shapes) {
       const [p1, p2] = this.shapeScreenPts(s);
       const minx = Math.min(p1.x, p2.x), maxx = Math.max(p1.x, p2.x);
@@ -515,7 +517,7 @@ class MarkerStore {
       ctx.restore();
 
       // Подпись под фигурой (многострочная — переносы по Enter)
-      if (s.label) {
+      if (s.label && showText) {
         MarkerStore._drawLabelPill(ctx, s.label, (minx + maxx) / 2, maxy + 10);
       }
     }
@@ -558,6 +560,7 @@ class MarkerStore {
         // Текстовая метка (как в draw.io): на карте — сам текст,
         // размер в квадратах сетки → масштабируется вместе с картой.
         // Шрифт/начертание — из карточки (Arial / Times New Roman, Ж/К/Ч).
+        if (showText) { // галочка «Подписи» снята — текст не рисуем
         const c = MARKER_COLORS[m.color] || '#e5484d';
         ctx.save();
         ctx.translate(p.x, p.y);
@@ -586,6 +589,7 @@ class MarkerStore {
           }
         });
         ctx.restore();
+        } // showText
         selW = tm.w; selH = tm.h; // рамка выделения — прямоугольник по тексту
       } else {
         const c = MARKER_COLORS[m.color] || '#e5484d';
@@ -597,7 +601,7 @@ class MarkerStore {
       }
 
       // Подпись под значком (у текстовой метки подпись = сам текст)
-      if (m.label && !isText) {
+      if (m.label && !isText && showText) {
         MarkerStore._drawLabelPill(ctx, m.label, p.x, p.y + labelDy);
       }
 
