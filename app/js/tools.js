@@ -404,6 +404,36 @@ class MarkerStore {
     return null;
   }
 
+  /* ─── Z-порядок: фигуры рисуются под знаками, внутри массива
+         верхним считается последний элемент ─── */
+
+  /** Вернуть массив, в котором лежит объект (markers или shapes). */
+  _arrOf(id) {
+    if (this.markers.some(m => m.id === id)) return this.markers;
+    if (this.shapes.some(s => s.id === id)) return this.shapes;
+    return null;
+  }
+
+  /** На передний план: объект становится верхним среди своего типа. */
+  bringToFront(id) {
+    const arr = this._arrOf(id);
+    if (!arr) return false;
+    const i = arr.findIndex(o => o.id === id);
+    if (i < 0 || i === arr.length - 1) return false;
+    arr.push(arr.splice(i, 1)[0]);
+    return true;
+  }
+
+  /** На задний план: объект становится нижним среди своего типа. */
+  sendToBack(id) {
+    const arr = this._arrOf(id);
+    if (!arr) return false;
+    const i = arr.findIndex(o => o.id === id);
+    if (i <= 0) return false;
+    arr.unshift(arr.splice(i, 1)[0]);
+    return true;
+  }
+
   /* ─── Сериализация ─── */
   toJSON() {
     return this.markers.map(m => ({ ...m }));

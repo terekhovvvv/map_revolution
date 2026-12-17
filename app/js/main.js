@@ -1151,7 +1151,7 @@ function bindEvents() {
     }
     else if (App.drawingShape) { App.drawingShape = null; requestRender(); }
     else if (App.cal.isReady) {
-      // ПКМ по объекту — мини-кнопка замка рядом с курсором
+      // ПКМ по объекту — контекстное меню рядом с курсором
       const hit = App.markers.hitTest(e.clientX, e.clientY);
       if (hit) showLockPop(hit, e.clientX, e.clientY);
       else hideMarkerPop();
@@ -1652,18 +1652,17 @@ function updateLockBtn(m) {
 }
 
 /**
- * Мини-кнопка замка по ПКМ на объекте (в любом режиме):
- * круглая кнопка у курсора — переключает фиксацию объекта,
- * не открывая карточку. Замок в карточке при этом тоже остаётся.
+ * Контекстное меню объекта по ПКМ (в любом режиме):
+ * заблокировать/разблокировать, на передний план, на задний план.
  */
 function showLockPop(m, x, y) {
   const pop = $('lockPop');
   pop.dataset.markerId = m.id;
-  $('lockPopBtn').textContent = m.locked ? '🔒' : '🔓';
+  $('lockPopBtn').textContent = m.locked ? '🔒 Разблокировать' : '🔓 Заблокировать';
   $('lockPopBtn').classList.toggle('locked', !!m.locked);
   pop.classList.remove('hidden');
   // у курсора, не за краями экрана
-  const w = pop.offsetWidth || 48, h = pop.offsetHeight || 48;
+  const w = pop.offsetWidth || 200, h = pop.offsetHeight || 120;
   pop.style.left = Math.max(8, Math.min(x + 14, window.innerWidth - w - 8)) + 'px';
   pop.style.top = Math.max(8, Math.min(y + 14, window.innerHeight - h - 8)) + 'px';
 }
@@ -1848,19 +1847,37 @@ function bindMarkerUI() {
       : 'Объект снова доступен для редактирования');
   });
 
-  // Кнопка мини-замка (ПКМ по объекту): переключает и остаётся открытой
+  // ПКМ-меню объекта: «Заблокировать» — переключает и остаётся открытым
   $('lockPopBtn').addEventListener('click', () => {
     const m = App.markers.byId(+$('lockPop').dataset.markerId);
     if (!m) { hideLockPop(); return; }
     History.push();
     m.locked = !m.locked;
-    $('lockPopBtn').textContent = m.locked ? '🔒' : '🔓';
+    $('lockPopBtn').textContent = m.locked ? '🔒 Разблокировать' : '🔓 Заблокировать';
     $('lockPopBtn').classList.toggle('locked', !!m.locked);
     // синхронизировать замок в карточке, если открыта карточка этого объекта
     if (App.selectedMarker === m.id &&
         !$('markerPop').classList.contains('hidden')) updateLockBtn(m);
     requestRender();
     toast(m.locked ? 'Объект зафиксирован' : 'Объект разблокирован');
+  });
+
+  // ПКМ-меню объекта: z-порядок (передний/задний план внутри своего типа)
+  $('lockPopFront').addEventListener('click', () => {
+    const id = +$('lockPop').dataset.markerId;
+    History.push();
+    App.markers.bringToFront(id);
+    hideLockPop();
+    requestRender();
+    toast('Объект — на переднем плане');
+  });
+  $('lockPopBack').addEventListener('click', () => {
+    const id = +$('lockPop').dataset.markerId;
+    History.push();
+    App.markers.sendToBack(id);
+    hideLockPop();
+    requestRender();
+    toast('Объект — на заднем плане');
   });
 
   $('mpDelete').addEventListener('click', () => {
