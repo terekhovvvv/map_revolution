@@ -569,12 +569,10 @@ class MarkerStore {
         MarkerStore.drawShape(ctx, s.shape, p1, p2, c, { selected: s.id === selectedId });
       ctx.restore();
 
-      // Подпись под фигурой (многострочная — переносы по Enter).
-      // У жёлтых элипсов подложки — жёлтая пилюля с чёрным текстом
+      // Подпись под фигурой (многострочная — переносы по Enter):
+      // простой чёрный текст Arial фиксированного размера
       if (s.label && showText) {
-        const yellowPill = s.shape === 'ellipse' && s.color === 'yellow';
-        MarkerStore._drawLabelPill(ctx, s.label, (minx + maxx) / 2, maxy + 10,
-          yellowPill ? 'yellow' : 'dark');
+        MarkerStore._drawLabelPill(ctx, s.label, (minx + maxx) / 2, maxy + 10);
       }
     }
 
@@ -959,22 +957,17 @@ class MarkerStore {
   }
 
   /**
-   * Пилюля-подпись с фоном; многострочная — строки друг под другом.
-   * (cx, top) — центр по X и верх пилюли в экранных координатах.
-   * style 'yellow' — жёлтый фон и чёрный текст (подписи на подложке).
+   * Подпись элемента на карте: обычный чёрный текст Arial без подложки,
+   * многострочный — строки друг под другом. Размер фиксированный экранный
+   * (13 px) — не зависит от масштаба карты.
+   * (cx, top) — центр по X и верх текста в экранных координатах.
    */
-  static _drawLabelPill(ctx, text, cx, top, style = 'dark') {
+  static _drawLabelPill(ctx, text, cx, top) {
     const lines = MarkerStore._lines(text);
-    ctx.font = '12px "Segoe UI", sans-serif';
+    ctx.font = '13px Arial, sans-serif';
     ctx.textAlign = 'center';
-    let w = 0;
-    for (const ln of lines) w = Math.max(w, ctx.measureText(ln).width);
-    w += 8;
-    const h = 17 * lines.length;
-    ctx.fillStyle = style === 'yellow' ? 'rgba(255,212,59,0.92)' : 'rgba(15,20,26,0.78)';
-    ctx.beginPath(); ctx.roundRect(cx - w / 2, top, w, h, 4); ctx.fill();
-    ctx.fillStyle = style === 'yellow' ? '#17130a' : '#eaf1f8';
-    lines.forEach((ln, i) => ctx.fillText(ln, cx, top + 13 + i * 17));
+    ctx.fillStyle = '#111';
+    lines.forEach((ln, i) => ctx.fillText(ln, cx, top + 13 + i * 15));
   }
 
   /**
