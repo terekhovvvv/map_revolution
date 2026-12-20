@@ -66,7 +66,26 @@ async function main() {
         { id: 301, shape: 'rect', color: 'red', X1: 35, Y1: 9, X2: 38, Y2: 11, label: 'Опорный пункт' },
         { id: 302, shape: 'ellipse', color: 'blue', X1: 39, Y1: 12, X2: 41, Y2: 13.5, label: 'Район сбора' }
       ]);
+      App.markers.fromJSON([
+        { id: 303, type: 'text', color: 'red', X: 36.5, Y: 10.4, label: 'Пост', size: 0.3, outline: false }
+      ]);
     })()`);
+    // Размер пользовательского текста не зависит от зума, подложки — зависит
+    const fixed = await evalJs(`(() => {
+      const m = App.markers.byId(303);
+      const b = App.markers.base.markers[0];
+      App.vp.scale = 0.5; const a1 = App.markers.textMetrics(m).fontPx;
+      const b1 = App.markers.textMetrics(b).fontPx;
+      App.vp.scale = 2.0; const a2 = App.markers.textMetrics(m).fontPx;
+      const b2 = App.markers.textMetrics(b).fontPx;
+      return { user1: a1, user2: a2, base1: b1, base2: b2 };
+    })()`);
+    console.log('fontPx текст при зуме 0.5/2.0:', JSON.stringify(fixed));
+    if (Math.abs(fixed.user1 - fixed.user2) > 0.01)
+      throw new Error('ПРОВАЛ: пользовательский текст масштабируется с зумом');
+    if (Math.abs(fixed.base1 * 4 - fixed.base2) > 0.5)
+      throw new Error('ПРОВАЛ: текст подложки перестал масштабироваться');
+    console.log('размер текста фиксирован, подложка масштабируется — OK');
     // крупный масштаб: центр на подпись прямоугольника
     await evalJs(`(() => {
       const g = App.cal.gridToPixel(36.5, 10.5);

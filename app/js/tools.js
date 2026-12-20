@@ -536,6 +536,9 @@ class MarkerStore {
     this.markers = []; this.shapes = []; this._nextId = 1;
     this.fromJSON(Array.isArray(data.markers) ? data.markers : []);
     this.fromJSONShapes(Array.isArray(data.shapes) ? data.shapes : []);
+    // Тексты подложки («Рабочая карта…») — часть листа: масштабируются
+    // вместе с картой, в отличие от пользовательских текстовых меток
+    for (const m of this.markers) m.mapScaled = true;
     this.base = { markers: this.markers, shapes: this.shapes };
     this.markers = keepM; this.shapes = keepS; this._nextId = keepId;
   }
@@ -911,7 +914,10 @@ class MarkerStore {
    * (зависит от шрифта и начертания), высота по строкам.
    */
   textMetrics(m) {
-    const fontPx = Math.max((m.size || 0.3) * this.cal.pixelsPerSquare() * this.vp.scale, 6);
+    // Пользовательский текст — фактический экранный размер: не зависит
+    // от зума карты. Тексты подложки (mapScaled) масштабируются с картой.
+    const fontPx = Math.max((m.size || 0.3) * this.cal.pixelsPerSquare() *
+      (m.mapScaled ? this.vp.scale : 1), 6);
     const ctx = MarkerStore._measureCtx();
     ctx.font = MarkerStore._fontCss(m, fontPx);
     const lines = MarkerStore._lines(m.label || '');
@@ -964,7 +970,7 @@ class MarkerStore {
    */
   static _drawLabelPill(ctx, text, cx, top) {
     const lines = MarkerStore._lines(text);
-    ctx.font = '13px Arial, sans-serif';
+    ctx.font = 'bold 13px Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#111';
     lines.forEach((ln, i) => ctx.fillText(ln, cx, top + 13 + i * 15));

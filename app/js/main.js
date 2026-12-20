@@ -1535,11 +1535,16 @@ function buildBuiltinPalette() {
 
 /* ─────────── Маркеры: UI ─────────── */
 
-function showMarkerPop(m) {
-  App.selectedMarker = m.id;
-  App._histArmed.label = true; // следующая правка подписи/размера/угла — новая запись в истории
-  App._histArmed.rot = true;
-  // позиция поповера: у значка или у центра рамки фигуры
+/**
+ * Позиционирование карточки СБОКУ от рамки объекта (не меняет состояние).
+ * Вызывается при открытии и при каждой правке, меняющей габариты рамки
+ * (ввод подписи, шрифт, начертание, поворот), — иначе растущая рамка
+ * уползает под карточку вместе со своими ручками.
+ */
+function placeMarkerPop(m) {
+  const el = $('markerPop');
+  if (el.classList.contains('hidden')) return;
+  // опорная точка: у значка или у центра рамки фигуры
   let s;
   if (m.shape) {
     const [p1, p2] = App.markers.shapeScreenPts(m);
@@ -1547,11 +1552,7 @@ function showMarkerPop(m) {
   } else {
     s = App.markers.screenPos(m);
   }
-  const el = $('markerPop');
-  el.classList.remove('hidden');
   // Прижимаем поповер к границам экрана по его ФАКТИЧЕСКОМУ размеру
-  // и ставим СБОКУ от рамки объекта, чтобы карточка не перекрывала
-  // редактируемый знак/фигуру
   const pw = el.offsetWidth, ph = el.offsetHeight;
   let bx0, bx1, by0;
   if (m.shape) {
@@ -1571,6 +1572,14 @@ function showMarkerPop(m) {
     left = bx0 - pw - 24;                                // не влезло — слева
   el.style.left = Math.max(8, Math.min(window.innerWidth - pw - 8, left)) + 'px';
   el.style.top = Math.max(8, Math.min(window.innerHeight - ph - 8, by0 - 6)) + 'px';
+}
+
+function showMarkerPop(m) {
+  App.selectedMarker = m.id;
+  App._histArmed.label = true; // следующая правка подписи/размера/угла — новая запись в истории
+  App._histArmed.rot = true;
+  $('markerPop').classList.remove('hidden');
+  placeMarkerPop(m);
   const mps = App.cal.metersPerSquare;
   if (m.shape) {
     $('mpTitle').textContent = `${SHAPE_NAMES[m.shape]} #${m.id}`;
@@ -1755,6 +1764,7 @@ function bindMarkerUI() {
       if (App._histArmed.label) { History.push(); App._histArmed.label = false; }
       m.label = $('mpLabel').value;
       requestRender();
+      placeMarkerPop(m); // рамка текста растёт по мере ввода — карточка отодвигается
     }
   });
 
@@ -1775,6 +1785,7 @@ function bindMarkerUI() {
       History.push();
       m.font = $('mpFont').value;
       requestRender();
+      placeMarkerPop(m);
     }
   });
 
@@ -1790,6 +1801,7 @@ function bindMarkerUI() {
         m[prop] = !cur;
         $(id).classList.toggle('active', !cur);
         requestRender();
+        placeMarkerPop(m);
       });
     });
 
@@ -1803,6 +1815,7 @@ function bindMarkerUI() {
     deg = ((Math.round(deg) % 360) + 360) % 360;
     m.rot = deg * Math.PI / 180;
     requestRender();
+    placeMarkerPop(m);
   });
 
   // Сброс поворота объекта до 0°
@@ -1813,6 +1826,7 @@ function bindMarkerUI() {
       m.rot = 0;
       $('mpRotInput').value = '0';
       requestRender();
+      placeMarkerPop(m);
     }
   });
 
