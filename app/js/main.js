@@ -50,7 +50,8 @@ const App = {
 
   highlight: null,             // {kind:'square'|'point', X, Y, until} | {kind:'points', pts:[{X,Y}], until}
   showGrid: false,             // поверх скана: расчётная сетка для визуальной проверки
-  showText: true               // текст на карте: подписи под знаками/фигурами и текстовые метки
+  showText: true,              // подписи элементов: под знаками/фигурами и текстовые метки
+  showBaseText: true           // подпись карты: шапка листа («Рабочая карта…»)
 };
 
 /* ─────────── Утилиты ─────────── */
@@ -169,7 +170,7 @@ function render() {
     drawGridOverlay(ctx);
     // Базовая подложка — под обстановкой; на «чистых листах» не нужна
     if (activePage().kind !== 'blank')
-      App.markers.render(ctx, null, { showText: App.showText, base: true });
+      App.markers.render(ctx, null, { showText: App.showBaseText, base: true });
     drawHighlight(ctx);
     const hover = rulerHoverGrid();
     App.ruler.render(ctx, hover);
@@ -2353,16 +2354,55 @@ function init() {
   $('btnRedo').addEventListener('click', () => History.redo());
 
   $('btnFit').addEventListener('click', () => { App.vp.fit(App.imgW, App.imgH); requestRender(); });
-  $('btnGrid').addEventListener('click', () => {
-    App.showGrid = !App.showGrid;
-    $('btnGrid').classList.toggle('active', App.showGrid);
-    requestRender();
+
+  // ── Выпадающие меню тулбара: «Обстановка» и «Подписи» ──
+  const openTbMenu = (btn, menu) => {
+    const willOpen = menu.classList.contains('hidden');
+    $('envMenu').classList.add('hidden');
+    $('textMenu').classList.add('hidden');
+    $('btnEnv').classList.remove('active');
+    $('btnTextMenu').classList.toggle('active',
+      !$('textMenu').classList.contains('hidden'));
+    if (!willOpen) return;
+    const r = btn.getBoundingClientRect();
+    menu.classList.remove('hidden');
+    const w = menu.offsetWidth, h = menu.offsetHeight;
+    menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + 'px';
+    menu.style.top = Math.max(8, Math.min(r.bottom + 6, window.innerHeight - h - 8)) + 'px';
+    btn.classList.add('active');
+  };
+  const closeTbMenus = () => {
+    $('envMenu').classList.add('hidden');
+    $('textMenu').classList.add('hidden');
+    $('btnEnv').classList.remove('active');
+    $('btnTextMenu').classList.remove('active');
+  };
+  $('btnEnv').addEventListener('click', e => {
+    e.stopPropagation();
+    openTbMenu($('btnEnv'), $('envMenu'));
   });
-  // Галочка «Подписи» — скрыть/показать весь текст на карте
-  $('chkText').addEventListener('change', () => {
-    App.showText = $('chkText').checked;
-    requestRender();
+  $('btnTextMenu').addEventListener('click', e => {
+    e.stopPropagation();
+    openTbMenu($('btnTextMenu'), $('textMenu'));
   });
+  // клик мимо меню — закрыть (внутри меню клики не всплывают)
+  $('envMenu').addEventListener('click', e => e.stopPropagation());
+  $('textMenu').addEventListener('click', e => e.stopPropagation());
+  document.addEventListener('click', closeTbMenus);
+  // кнопки меню «Обстановка» — действие и закрытие меню
+  $('envMenu').querySelectorAll('button').forEach(b =>
+    b.addEventListener('click', closeTbMenus));
+
+  // Меню «Подписи»: две круглые галочки — элементы и подпись карты
+  const syncTextMenu = () => {
+    App.showText = !$('chkHideElems').checked;
+    App.showBaseText = !$('chkHideMap').checked;
+    $('btnTextMenu').classList.toggle('dim',
+      $('chkHideElems').checked || $('chkHideMap').checked);
+    requestRender();
+  };
+  $('chkHideElems').addEventListener('change', syncTextMenu);
+  $('chkHideMap').addEventListener('change', syncTextMenu);
   $('btnSearch').addEventListener('click', doSearch);
   // Живые подсказки названий по мере ввода (включая «название + квадрат»)
   $('searchInput').addEventListener('input', () => {

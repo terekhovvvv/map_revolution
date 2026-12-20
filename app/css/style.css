@@ -140,21 +140,6 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
   flex-wrap: wrap;
 }
 
-/* Галочка «Подписи» в тулбаре — по виду как кнопка */
-.tb-check {
-  display: inline-flex; align-items: center; gap: 6px;
-  height: 38px; padding: 0 13px;
-  background: rgba(196, 186, 130, 0.1);
-  border: 1px solid rgba(196, 186, 130, 0.28);
-  border-radius: 9px;
-  font-size: 14px; letter-spacing: 0.02em;
-  cursor: pointer; user-select: none;
-  white-space: nowrap;
-  transition: background 0.15s, border-color 0.15s;
-}
-.tb-check:hover { background: rgba(196, 186, 130, 0.2); border-color: rgba(196, 186, 130, 0.5); }
-.tb-check input { accent-color: var(--olive-bright); cursor: pointer; }
-
 /* Тулбар и поиск — строго на одном уровне и одной высоты */
 #toolbar, #searchPanel { min-height: 62px; box-sizing: border-box; }
 #toolbar button, #searchPanel button {
@@ -420,6 +405,48 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
   font-size: 13px; text-align: left; white-space: nowrap;
 }
 #lockPopBtn.locked { background: var(--olive); }
+
+/* Выпадающие меню тулбара («Обстановка», «Подписи») */
+.tb-menu {
+  position: fixed; z-index: 65;
+  display: flex; flex-direction: column; gap: 5px;
+  padding: 8px; min-width: 220px;
+  border-radius: 10px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+}
+.tb-menu button {
+  width: 100%; padding: 7px 10px;
+  font-size: 13px; text-align: left; white-space: nowrap;
+}
+/* Кнопка тулбара с активным меню */
+#btnEnv.active, #btnTextMenu.active { background: var(--olive); border-color: var(--olive-bright); }
+/* Индикация: часть подписей скрыта */
+#btnTextMenu.dim { color: var(--muted); }
+
+/* Круглые галочки в меню «Подписи» */
+.tb-round {
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 9px; border-radius: 8px;
+  font-size: 13px; color: var(--text);
+  cursor: pointer; user-select: none; white-space: nowrap;
+}
+.tb-round:hover { background: rgba(196, 186, 130, 0.1); }
+.tb-round input { display: none; }
+.tb-round .dot {
+  width: 17px; height: 17px; flex: none;
+  border: 2px solid var(--gold-soft);
+  border-radius: 50%;
+  position: relative;
+  transition: background 0.15s, border-color 0.15s;
+}
+.tb-round input:checked + .dot {
+  background: var(--gold);
+  border-color: var(--gold);
+}
+.tb-round input:checked + .dot::after {
+  content: ''; position: absolute; inset: 3.5px;
+  border-radius: 50%; background: #141a0e;
+}
 
 /* ─── Поповеры ────────────────────────────────────────────── */
 .popover { z-index: 60; width: 265px; padding: 15px; }
