@@ -68,9 +68,6 @@ const Tour = (() => {
     { el: '#btnAddSymbolsDir', title: 'Доп. усл. обозначения',
       text: 'Свои знаки загружаются целой папкой PNG. Каждая папка становится отдельным подразделом палитры со своим названием.', onEnter: openMarkerPanel },
 
-    { el: '#map', title: 'Километровая сетка',
-      text: 'Каждый квадрат сетки разбит на 9 секторов-«улитку»: нумерация 1-2-3 / 8-9-4 / 7-6-5. Координаты с сектором пишутся слитно: 41016.' },
-
     { el: '#map', title: 'Работа с объектом на карте',
       text: 'Клик по объекту — карточка: подпись, поворот, шрифт текста (Arial / Times New Roman, Ж/К/Ч). Двойной клик — редактирование из любого режима, ПКМ — меню: замок-фиксация, передний/задний план. Золотые ручки рамки: поворот и размер. Подпись двигается мышью за её рамку, размер — золотым уголком рамки подписи; перенесённая подпись привязана к объекту и едет вместе с ним.' },
 
@@ -267,7 +264,10 @@ const Tour = (() => {
     next.disabled = !!st.task;
 
     const t = st.el && document.querySelector(st.el);
-    const visible = t && t.offsetParent !== null && !t.closest('.hidden');
+    // Видимость — по реальным габаритам: у position:fixed панелей
+    // offsetParent === null, поэтому проверка через offsetParent их «не видит»
+    const r0 = t && !t.closest('.hidden') ? t.getBoundingClientRect() : null;
+    const visible = !!(r0 && (r0.width || r0.height));
     let rect = null;
     if (visible) {
       t.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -276,10 +276,15 @@ const Tour = (() => {
       ov.classList.remove('dim');
       // на практике подсветка не затемняет карту — только золотая рамка
       spot.classList.toggle('nodim', !!st.task);
-      spot.style.left = (rect.left - 6) + 'px';
-      spot.style.top = (rect.top - 6) + 'px';
-      spot.style.width = (rect.width + 12) + 'px';
-      spot.style.height = (rect.height + 12) + 'px';
+      // рамка с отступом 6 px вокруг элемента, но не шире экрана
+      // (у полноэкранных элементов, например #map, не вылезает за край)
+      const L = Math.max(rect.left - 6, 2), T = Math.max(rect.top - 6, 2);
+      const R = Math.min(rect.right + 6, innerWidth - 2);
+      const B = Math.min(rect.bottom + 6, innerHeight - 2);
+      spot.style.left = L + 'px';
+      spot.style.top = T + 'px';
+      spot.style.width = (R - L) + 'px';
+      spot.style.height = (B - T) + 'px';
     } else {
       spot.classList.add('hidden');
       // шаги теории без привязки затемняют экран, практика — нет
