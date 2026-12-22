@@ -30,6 +30,7 @@ const App = {
   mouse: { sx: 0, sy: 0, inside: false },
 
   selectedMarker: null,        // id маркера/фигуры, открытого в поповере
+  uiScale: 1,                  // автомасштаб панелей интерфейса (см. applyUiScale)
   dragObj: null,               // {id, lastGrid, moved} — объект, который тащим мышью
   markerType: null,            // 'text'|'custom'|null — что ставится кликом (null — ЛКМ двигает карту)
   markerColor: 'red',
@@ -1318,6 +1319,7 @@ function bindEvents() {
 
   window.addEventListener('resize', () => {
     App.vp.resize();
+    applyUiScale();
     requestRender();
   });
 }
@@ -1660,7 +1662,9 @@ function placeMarkerPop(m) {
     s = App.markers.screenPos(m);
   }
   // Прижимаем поповер к границам экрана по его ФАКТИЧЕСКОМУ размеру
-  const pw = el.offsetWidth, ph = el.offsetHeight;
+  // (поповер zoom-масштабирован: размеры и позиция — в визуальных px)
+  const us = App.uiScale || 1;
+  const pw = el.offsetWidth * us, ph = el.offsetHeight * us;
   let bx0, bx1, by0;
   if (m.shape) {
     const [p1, p2] = App.markers.shapeScreenPts(m);
@@ -1677,8 +1681,8 @@ function placeMarkerPop(m) {
   let left = bx1 + 24;                                   // справа от объекта
   if (left + pw > window.innerWidth - 8)
     left = bx0 - pw - 24;                                // не влезло — слева
-  el.style.left = Math.max(8, Math.min(window.innerWidth - pw - 8, left)) + 'px';
-  el.style.top = Math.max(8, Math.min(window.innerHeight - ph - 8, by0 - 6)) + 'px';
+  el.style.left = (Math.max(8, Math.min(window.innerWidth - pw - 8, left)) / us) + 'px';
+  el.style.top = (Math.max(8, Math.min(window.innerHeight - ph - 8, by0 - 6)) / us) + 'px';
 }
 
 function showMarkerPop(m) {
@@ -1756,10 +1760,11 @@ function showLockPop(m, x, y) {
   $('lockPopBtn').textContent = m.locked ? '🔒 Разблокировать' : '🔓 Заблокировать';
   $('lockPopBtn').classList.toggle('locked', !!m.locked);
   pop.classList.remove('hidden');
-  // у курсора, не за краями экрана
-  const w = pop.offsetWidth || 200, h = pop.offsetHeight || 120;
-  pop.style.left = Math.max(8, Math.min(x + 14, window.innerWidth - w - 8)) + 'px';
-  pop.style.top = Math.max(8, Math.min(y + 14, window.innerHeight - h - 8)) + 'px';
+  // у курсора, не за краями экрана (поповер zoom-масштабирован — см. placeMarkerPop)
+  const us = App.uiScale || 1;
+  const w = (pop.offsetWidth || 200) * us, h = (pop.offsetHeight || 120) * us;
+  pop.style.left = (Math.max(8, Math.min(x + 14, window.innerWidth - w - 8)) / us) + 'px';
+  pop.style.top = (Math.max(8, Math.min(y + 14, window.innerHeight - h - 8)) / us) + 'px';
 }
 function hideLockPop() { $('lockPop').classList.add('hidden'); }
 
@@ -1772,6 +1777,32 @@ function hideMarkerPop() {
     App.selectedMarker = null;
     requestRender();
   }
+}
+
+/* ─── Автомасштаб интерфейса ───
+   Все плавающие панели масштабируются пропорционально ширине окна
+   (CSS-свойство zoom), чтобы тулбар и поиск ВСЕГДА помещались
+   в одну строку — как ручной масштаб браузера, только автоматически.
+   На широких экранах масштаб = 1. Канвас карты НЕ масштабируется.
+   ВАЖНО: у zoom-элементов left/top и offsetWidth в немасштабированных
+   единицах, а экранные координаты и getBoundingClientRect — визуальные.
+   Поэтому JS-позиционирование таких панелей идёт через uiScale. */
+const UI_BASE_W = 1820; // ширина окна, на которой всё влезает при масштабе 1
+const UI_ZOOMED = ['toolbar', 'searchPanel', 'searchResults', 'markerPanel',
+  'statusbar', 'pageTabs', 'pageAddMenu', 'markerPop', 'lockPop',
+  'envMenu', 'textMenu', 'toast', 'tourOverlay', 'helpModal', 'mainMenu'];
+
+function applyUiScale() {
+  const s = Math.min(1, window.innerWidth / UI_BASE_W);
+  App.uiScale = s;
+  for (const id of UI_ZOOMED) {
+    const el = $(id);
+    if (el) el.style.zoom = s === 1 ? '' : String(s);
+  }
+  // Тулбар не должен заворачиваться на вторую строку: его max-width
+  // в немасштабированных px → даём запас на всю базовую ширину
+  const tb = $('toolbar');
+  if (tb) tb.style.maxWidth = s === 1 ? '' : (UI_BASE_W - 32) + 'px';
 }
 
 /* ─── Главное меню и справка ─── */
@@ -2532,11 +2563,12 @@ function init() {
     $('btnTextMenu').classList.toggle('active',
       !$('textMenu').classList.contains('hidden'));
     if (!willOpen) return;
-    const r = btn.getBoundingClientRect();
+    const us = App.uiScale || 1;
+    const r = btn.getBoundingClientRect(); // визуальные координаты
     menu.classList.remove('hidden');
-    const w = menu.offsetWidth, h = menu.offsetHeight;
-    menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + 'px';
-    menu.style.top = Math.max(8, Math.min(r.bottom + 6, window.innerHeight - h - 8)) + 'px';
+    const w = menu.offsetWidth * us, h = menu.offsetHeight * us;
+    menu.style.left = (Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) / us) + 'px';
+    menu.style.top = (Math.max(8, Math.min(r.bottom + 6, window.innerHeight - h - 8)) / us) + 'px';
     btn.classList.add('active');
   };
   const closeTbMenus = () => {
@@ -2596,6 +2628,7 @@ function init() {
   buildSymbolPalette();
   bindPagesUI();
   renderPageTabs();
+  applyUiScale(); // автомасштаб панелей под ширину окна
   loadBaseOverlay();
 
   setMode('pan');

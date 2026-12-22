@@ -277,14 +277,17 @@ const Tour = (() => {
       // на практике подсветка не затемняет карту — только золотая рамка
       spot.classList.toggle('nodim', !!st.task);
       // рамка с отступом 6 px вокруг элемента, но не шире экрана
-      // (у полноэкранных элементов, например #map, не вылезает за край)
+      // (у полноэкранных элементов, например #map, не вылезает за край).
+      // Оверлей тура zoom-масштабирован: rect — визуальные px,
+      // а left/top у zoom-элемента — немасштабированные → делим на uiScale
+      const us = App.uiScale || 1;
       const L = Math.max(rect.left - 6, 2), T = Math.max(rect.top - 6, 2);
       const R = Math.min(rect.right + 6, innerWidth - 2);
       const B = Math.min(rect.bottom + 6, innerHeight - 2);
-      spot.style.left = L + 'px';
-      spot.style.top = T + 'px';
-      spot.style.width = (R - L) + 'px';
-      spot.style.height = (B - T) + 'px';
+      spot.style.left = (L / us) + 'px';
+      spot.style.top = (T / us) + 'px';
+      spot.style.width = ((R - L) / us) + 'px';
+      spot.style.height = ((B - T) / us) + 'px';
     } else {
       spot.classList.add('hidden');
       // шаги теории без привязки затемняют экран, практика — нет
@@ -309,7 +312,10 @@ const Tour = (() => {
     const tip = $('tourTip');
     tip.style.visibility = 'hidden';
     tip.style.left = '0px'; tip.style.top = '0px';
-    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    // подсказка в zoom-оверлее: размеры и координаты — в визуальных px,
+    // при назначении left/top делим на uiScale (см. show())
+    const us = App.uiScale || 1;
+    const tw = tip.offsetWidth * us, th = tip.offsetHeight * us;
     let x, y;
     if (!rect) {
       if (isTask) { x = innerWidth - tw - 24; y = innerHeight - th - 24; }
@@ -322,7 +328,7 @@ const Tour = (() => {
       x = Math.max(8, Math.min(innerWidth - tw - 8, x));
       y = Math.max(8, Math.min(innerHeight - th - 8, y));
     }
-    tip.style.left = x + 'px'; tip.style.top = y + 'px';
+    tip.style.left = (x / us) + 'px'; tip.style.top = (y / us) + 'px';
     tip.style.visibility = '';
   }
 

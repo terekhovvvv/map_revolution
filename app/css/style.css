@@ -661,72 +661,8 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
 @keyframes fadeScaleIn { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
 
 /* ═══════════════════════════════════════════════════════════════
-   Адаптивность под разные диагонали и масштабирование ОС.
-   Тулбару нужно ~1310 px, поиску ~450 px: уже при ширине < 1800
-   панель поиска наезжала на кнопки тулбара. Поэтому на узких
-   экранах поиск уходит на вторую строку (под тулбар, вправо),
-   а размеры ужимаются ступенями — вручную менять масштаб
-   браузера больше не нужно.
+   Адаптивность: плавающие панели масштабируются пропорционально
+   ширине окна средствами JS (свойство zoom, см. applyUiScale в
+   main.js) — тулбар и поиск ВСЕГДА помещаются в одну строку,
+   ручной масштаб браузера не нужен. Канвас карты не масштабируется.
    ═══════════════════════════════════════════════════════════════ */
-
-/* ─── ≤ 1800 px: поиск под тулбаром справа, тулбар в одну строку ─ */
-@media (max-width: 1800px) {
-  #searchPanel { top: 96px; }            /* тулбар: 16 + 64 + зазор 16 */
-  #searchResults { top: 164px; }         /* под панелью поиска */
-}
-
-/* ─── ≤ 1400 px: компактные кнопки и поля ─────────────────────── */
-@media (max-width: 1400px) {
-  body { font-size: 14px; }
-  button { padding: 8px 12px; font-size: 13px; }
-  input[type="text"], input[type="number"] { padding: 8px 10px; font-size: 13px; }
-
-  #toolbar { top: 12px; left: 12px; gap: 6px; padding: 10px; max-width: calc(100vw - 24px); }
-  #toolbar, #searchPanel { min-height: 54px; }
-  #toolbar button, #searchPanel button { height: 34px; }
-  #btnUndo, #btnRedo { font-size: 19px; padding-left: 10px; padding-right: 10px; }
-  #brand { font-size: 14px; }
-
-  #searchPanel { top: 118px; right: 12px; gap: 6px; padding: 10px; }
-  #searchInput { width: 300px; height: 34px; }
-  #searchResults { top: 184px; right: 12px; width: 340px; }
-
-  #markerPanel { top: 118px; left: 12px; width: 190px; padding: 12px;
-                 max-height: calc(100vh - 188px); }
-  .mtype { height: 56px; font-size: 20px; }
-  .msym { height: 50px; }
-  .mcolor { width: 26px; height: 26px; }
-
-  #statusbar { bottom: 12px; padding: 8px 16px; gap: 14px; }
-  #stCoords { min-width: 210px; }
-  #stSquare { min-width: 105px; }
-  #stCoords, #stSquare { font-size: 13px; }
-
-  #pageTabs { left: 12px; bottom: 12px; }
-  #toast { top: 66px; }
-}
-
-/* ─── ≤ 1150 px: очень узкие окна — ультракомпакт ─────────────── */
-@media (max-width: 1150px) {
-  #brand { display: none; }              /* название остаётся во вкладке браузера */
-  button { padding: 7px 9px; font-size: 12px; }
-  #toolbar { gap: 5px; padding: 8px; }
-  #toolbar, #searchPanel { min-height: 48px; }
-  #toolbar button, #searchPanel button { height: 31px; }
-  #btnUndo, #btnRedo { font-size: 17px; padding-left: 8px; padding-right: 8px; }
-
-  #searchPanel { top: 108px; }
-  #searchInput { width: 230px; height: 31px; }
-  #searchResults { top: 170px; width: 300px; }
-
-  #markerPanel { top: 108px; width: 172px; padding: 10px;
-                 max-height: calc(100vh - 178px); }
-  .mtype { height: 48px; font-size: 18px; gap: 3px; }
-  .mtype span { font-size: 10px; }
-  .msym { height: 44px; }
-  .mcolor { width: 22px; height: 22px; }
-
-  #statusbar { padding: 7px 12px; gap: 10px; }
-  #stCoords { min-width: 185px; }
-  #stSquare { min-width: 95px; }
-}

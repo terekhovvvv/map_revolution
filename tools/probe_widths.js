@@ -61,14 +61,16 @@ async function main() {
         const tb = document.getElementById('toolbar').getBoundingClientRect();
         const sp = document.getElementById('searchPanel').getBoundingClientRect();
         const mp = document.getElementById('markerPanel').getBoundingClientRect();
-        return JSON.stringify({ vw: innerWidth,
-          tbR: tb.right|0, tbB: tb.bottom|0, tbH: tb.height|0,
-          spT: sp.top|0, spR: sp.right|0, spW: sp.width|0,
-          mpT: mp.top|0,
-          overlapX: tb.right > sp.left && tb.bottom > sp.top,
-          inView: sp.right <= innerWidth && tb.right <= innerWidth });
+        const sb = document.getElementById('statusbar').getBoundingClientRect();
+        return JSON.stringify({ vw: innerWidth, scale: +App.uiScale.toFixed(2),
+          tbR: tb.right|0, tbH: tb.height|0,
+          spT: sp.top|0, spR: sp.right|0,
+          oneRow: sp.top < tb.bottom && tb.top < sp.bottom && tb.right < sp.left,
+          mpT: mp.top|0, sbB: (innerHeight - sb.bottom)|0,
+          inView: sp.right <= innerWidth && tb.right <= innerWidth &&
+                  sb.left >= 0 && sb.right <= innerWidth });
       })()`));
-      console.log(w, JSON.stringify(r));
+      console.log(w, JSON.stringify(r), r.oneRow && r.inView ? 'OK' : 'ПРОБЛЕМА');
       const shot = await send('Page.captureScreenshot', { format: 'png' });
       fs.writeFileSync(`probe_${w}.png`, Buffer.from(shot.result.data, 'base64'));
     }
