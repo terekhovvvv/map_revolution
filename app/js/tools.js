@@ -798,16 +798,36 @@ class MarkerStore {
     return { fontPx, lines, lineH, w, h: lines.length * lineH };
   }
 
+  /** Якорь объекта в координатах сетки (для относительной привязки подписи). */
+  gridAnchor(m) {
+    if (m.shape) {
+      if (m.shape === 'pencil') {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const p of m.pts) {
+          if (p.X < minX) minX = p.X;
+          if (p.Y < minY) minY = p.Y;
+          if (p.X > maxX) maxX = p.X;
+          if (p.Y > maxY) maxY = p.Y;
+        }
+        return { X: (minX + maxX) / 2, Y: (minY + maxY) / 2 };
+      }
+      return { X: (m.X1 + m.X2) / 2, Y: (m.Y1 + m.Y2) / 2 };
+    }
+    return { X: m.X, Y: m.Y };
+  }
+
   /**
    * Позиция подписи (центр по X, верх рамки) в экранных координатах.
-   * Если пользователь перетащил подпись, её якорь хранится в координатах
-   * сетки (labelGX/labelGY) и проецируется через калибровку — так подпись
-   * точно следует за курсором даже на искажённых участках сетки.
-   * Иначе — якорь по умолчанию под объектом.
+   * Если пользователь перетащил подпись, её положение хранится как
+   * смещение (labelGX/labelGY, в квадратах сетки) ОТНОСИТЕЛЬНО якоря
+   * объекта и проецируется через калибровку — подпись едет вместе
+   * с объектом и точно следует за курсором даже на искажённых
+   * участках сетки. Иначе — якорь по умолчанию под объектом.
    */
   labelPos(m) {
     if (Number.isFinite(m.labelGX) && Number.isFinite(m.labelGY)) {
-      const px = this.cal.gridToPixel(m.labelGX, m.labelGY);
+      const a = this.gridAnchor(m);
+      const px = this.cal.gridToPixel(a.X + m.labelGX, a.Y + m.labelGY);
       return this.vp.imageToScreen(px.x, px.y);
     }
     if (m.shape) {

@@ -1016,14 +1016,16 @@ function bindEvents() {
         lr.moved = true;
       }
     } else if (App.labelDrag) {
-      // Перетаскивание подписи: якорь хранится в координатах сетки
-      // (привязан к карте, проецируется через калибровку при отрисовке)
+      // Перетаскивание подписи: положение хранится как смещение
+      // относительно якоря объекта (в квадратах сетки) — подпись
+      // привязана к объекту и едет вместе с ним при его перемещении
       const ld = App.labelDrag;
       const m = App.markers.byId(ld.id);
       if (m) {
         const img = App.vp.screenToImage(e.clientX, e.clientY);
         const g = App.cal.pixelToGrid(img.x, img.y);
-        const nX = g.X - ld.grabDX, nY = g.Y - ld.grabDY;
+        const a = App.markers.gridAnchor(m);
+        const nX = g.X - ld.grabDX - a.X, nY = g.Y - ld.grabDY - a.Y;
         if (nX !== m.labelGX || nY !== m.labelGY) {
           m.labelGX = nX; m.labelGY = nY;
           ld.moved = true;

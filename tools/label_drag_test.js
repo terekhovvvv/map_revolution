@@ -159,7 +159,32 @@ async function main() {
       throw new Error('ПРОВАЛ: поля подписи потерялись при сериализации: ' + JSON.stringify(ser));
     console.log('сериализация labelGX/labelGY/labelScale — OK');
 
-    // ── 5. Ручка и рамка рисуются только у выбранного объекта ──
+    // ── 5. Привязка: объект сдвинулся — подпись едет вместе с ним ──
+    const follow = await evalJs(`(() => {
+      const m = App.markers.byId(301);
+      const lb1 = App.markers.labelBox(m);
+      const a1 = App.markers.gridAnchor(m);
+      const p1 = App.cal.gridToPixel(a1.X, a1.Y);
+      const s1 = App.vp.imageToScreen(p1.x, p1.y);
+      m.X1 += 1.5; m.X2 += 1.5; m.Y1 += 1; m.Y2 += 1; // сдвиг объекта
+      const lb2 = App.markers.labelBox(m);
+      const a2 = App.markers.gridAnchor(m);
+      const p2 = App.cal.gridToPixel(a2.X, a2.Y);
+      const s2 = App.vp.imageToScreen(p2.x, p2.y);
+      return { objDX: s2.x - s1.x, objDY: s2.y - s1.y,
+               labDX: lb2.cx - lb1.cx, labDY: lb2.cy - lb1.cy };
+    })()`);
+    console.log('сдвиг объекта/подписи:', JSON.stringify(follow));
+    // смещение хранится в квадратах сетки, а сетка слегка искажена —
+    // допускаем расхождение до 6 px или 5% от сдвига
+    const tolX = Math.max(6, Math.abs(follow.objDX) * 0.05);
+    const tolY = Math.max(6, Math.abs(follow.objDY) * 0.05);
+    if (Math.abs(follow.labDX - follow.objDX) > tolX ||
+        Math.abs(follow.labDY - follow.objDY) > tolY)
+      throw new Error('ПРОВАЛ: подпись не следует за объектом: ' + JSON.stringify(follow));
+    console.log('подпись едет вместе с объектом — OK');
+
+    // ── 6. Ручка и рамка рисуются только у выбранного объекта ──
     const hidden = await evalJs(`(() => {
       App.selectedMarker = null; requestRender();
       return App.markers.labelBox(App.markers.byId(301)) !== null; // геометрия есть
