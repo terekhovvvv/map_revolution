@@ -599,6 +599,14 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
 }
 #btnStart { font-size: 17px; padding: 15px 42px; border-radius: 12px; }
 
+/* Поле «Фамилия и инициалы студента» на заставке */
+.menu-name { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: -6px; }
+.menu-name span {
+  font-family: var(--font-head); font-size: 12px; letter-spacing: 0.18em;
+  text-transform: uppercase; color: var(--muted);
+}
+.menu-name input { width: 270px; text-align: center; font-size: 16px; }
+
 /* ─── Окно справки ────────────────────────────────────────── */
 #helpModal {
   position: fixed; inset: 0;

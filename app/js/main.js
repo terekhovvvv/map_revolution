@@ -1776,11 +1776,57 @@ function hideMarkerPop() {
 
 /* ─── Главное меню и справка ─── */
 
+// Текущее значение подписи студента в шапке листа (чтобы найти её при замене)
+let studentPrev = 'И. Иванов';
+
+/**
+ * Фамилия и инициалы из главного меню подставляются в шапку листа —
+ * в подпись справа под строкой «Начальник связи 2 мсб». Подпись
+ * выравнивается по ПРАВОМУ краю верхней строки: длинная фамилия
+ * растёт влево и не вылезает за пределы шапки.
+ */
+function applyStudentName() {
+  const inp = $('studentName');
+  const name = ((inp && inp.value) || '').replace(/\s+/g, ' ').trim() || 'И. Иванов';
+  try { localStorage.setItem('beresta_student', name); } catch { /* приватный режим */ }
+  const base = App.markers && App.markers.base;
+  if (!base || !Array.isArray(base.markers)) return;
+  const nameM = base.markers.find(m => m.type === 'text' && m.label === studentPrev);
+  if (!nameM) return;
+  nameM.label = name;
+  const titleM = base.markers.find(m => m.type === 'text' && m.label === 'Начальник связи 2 мсб');
+  if (titleM && App.cal.isReady) {
+    // Правые края совпадают на ЭКРАНЕ: сетка в шапке искажена, поэтому
+    // целевой центр подписи считаем в экранных px и переносим в сетку
+    // через калибровку (round-trip точный, строка подписи сохраняется)
+    const pn = App.markers.screenPos(nameM);
+    const pt = App.markers.screenPos(titleM);
+    const wName = App.markers.textMetrics(nameM).w;
+    const wTitle = App.markers.textMetrics(titleM).w;
+    const targetX = pt.x + wTitle / 2 - wName / 2;
+    const img = App.vp.screenToImage(targetX, pn.y);
+    const g = App.cal.pixelToGrid(img.x, img.y);
+    nameM.X = g.X; nameM.Y = g.Y;
+  }
+  studentPrev = name;
+  requestRender();
+}
+
 function bindMenuUI() {
-  // «Приступить к работе» → инструкция поверх карты → «Продолжить»
+  // Фамилия из прошлого сеанса — сразу в поле
+  try {
+    const saved = localStorage.getItem('beresta_student');
+    if (saved) $('studentName').value = saved;
+  } catch { /* приватный режим */ }
+  // «Приступить к работе» → фамилия в шапку листа → инструкция → «Продолжить»
   $('btnStart').addEventListener('click', () => {
+    applyStudentName();
     $('mainMenu').classList.add('hidden');
     $('helpModal').classList.remove('hidden');
+  });
+  // Enter в поле фамилии = «Приступить к работе»
+  $('studentName').addEventListener('keydown', e => {
+    if (e.key === 'Enter') $('btnStart').click();
   });
   $('btnHelpClose').addEventListener('click', () => $('helpModal').classList.add('hidden'));
   // Кнопка «❓ Справка» в тулбаре открывает ту же инструкцию
@@ -2445,6 +2491,7 @@ async function loadBaseOverlay() {
     const resp = await fetch('app/data/base_overlay.json');
     if (!resp.ok) throw new Error('HTTP ' + resp.status);
     App.markers.loadBase(await resp.json());
+    applyStudentName(); // фамилия уже могла быть введена до догрузки подложки
     requestRender();
   } catch (err) {
     console.warn('Базовая подложка не загрузилась:', err);
