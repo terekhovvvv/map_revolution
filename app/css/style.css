@@ -530,15 +530,25 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
 #tourSpot.nodim { box-shadow: 0 0 18px rgba(255, 213, 74, 0.35); }
 #tourTip {
   position: absolute; z-index: 301;
-  max-width: 340px; padding: 14px 15px;
+  max-width: 360px; padding: 18px 18px 16px;
   pointer-events: auto; /* оверлей клики пропускает, подсказка — нет */
 }
-#tourTip b { color: var(--gold); letter-spacing: .04em; }
-#tourTip #tourText { margin: 7px 0 4px; font-size: 14px; line-height: 1.45; }
+#tourTip b {
+  display: block; color: var(--gold); letter-spacing: .04em;
+  font-size: 16px; margin-bottom: 12px;
+}
+/* текст шага — отдельная плашка с воздухом до заголовка и кнопок */
+#tourTip #tourText {
+  margin: 0 0 16px; padding: 12px 14px;
+  font-size: 14px; line-height: 1.55;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(196, 186, 130, 0.18);
+  border-radius: 10px;
+}
 /* задание выполнено — подсказка «загорается» золотом */
 #tourTip.done { border-color: var(--gold); box-shadow: 0 0 18px rgba(255, 213, 74, 0.3); }
-.tour-buttons { justify-content: flex-end; flex-wrap: wrap; }
-#tourStepNum { text-align: right; margin-top: 2px; }
+.tour-buttons { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+#tourStepNum { text-align: right; margin-top: 12px; }
 
 /* ─── Тосты ───────────────────────────────────────────────── */
 #toast {
