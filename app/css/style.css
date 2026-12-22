@@ -654,9 +654,9 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
 .help-sec:first-child { margin-top: 0; }
 .help-item { font-size: 14px; color: #d3d6c2; line-height: 1.6; margin: 4px 0; }
 .help-item b { color: var(--gold-soft); font-weight: 600; }
-#btnHelpClose { font-size: 15px; padding: 12px 38px; border-radius: 12px; }
+.help-buttons button { width: 260px; height: 44px; font-size: 15px; padding: 0; border-radius: 12px; }
 .help-buttons { justify-content: center !important; margin: 10px 0 0; }
-.help-buttons #btnTour { font-size: 15px; padding: 12px 24px; border-radius: 12px; }
+/* обе кнопки справки — одинаковой ширины (правило выше) */
 
 @keyframes fadeScaleIn { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
 
