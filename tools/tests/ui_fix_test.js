@@ -1,6 +1,6 @@
 // ui_fix_test.js — проверка: панель маркеров не вылезает за низ экрана
 // (скроллится), нет горизонтального скролла, поповер прижат к краям.
-// Запуск: node tools/ui_fix_test.js <outfile.png>
+// Запуск: node tools/tests/ui_fix_test.js <outfile.png>
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');

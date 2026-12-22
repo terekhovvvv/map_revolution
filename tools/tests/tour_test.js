@@ -1,7 +1,7 @@
 // tour_test.js — режим обучения: запуск из справки, проход шагов теории,
 // РЕАЛЬНОЕ выполнение практических заданий мышью/клавиатурой,
 // завершение кнопкой и по Esc, откат учебных объектов после тура.
-// Запуск: node tools/tour_test.js <outfile.png>
+// Запуск: node tools/tests/tour_test.js <outfile.png>
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');

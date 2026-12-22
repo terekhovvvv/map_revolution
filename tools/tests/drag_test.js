@@ -1,6 +1,6 @@
 // drag_test.js — проверка мгновенного перетаскивания знаков/фигур (этап A):
 // клик без сдвига открывает карточку, сдвиг с зажатой ЛКМ — двигает объект.
-// Запуск: node tools/drag_test.js <outfile.png>
+// Запуск: node tools/tests/drag_test.js <outfile.png>
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');

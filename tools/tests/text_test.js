@@ -1,6 +1,6 @@
 // text_test.js — проверка многострочного текста, отключения обводки
 // и размещения текста за пределами координатной сетки.
-// Запуск: node tools/text_test.js <outfile.png>
+// Запуск: node tools/tests/text_test.js <outfile.png>
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');

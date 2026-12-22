@@ -1,7 +1,7 @@
 // pages_test.js — проверка страниц (вкладки как в draw.io):
 // создание чистого листа, изоляция обстановки между страницами,
 // переключение, экспорт/импорт формата v2, удаление страницы.
-// Запуск: node tools/pages_test.js <outfile.png>
+// Запуск: node tools/tests/pages_test.js <outfile.png>
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');

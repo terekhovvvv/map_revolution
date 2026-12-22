@@ -1,6 +1,6 @@
 // undo_test.js — проверка истории действий (отмена/повтор):
 // постановка знака, фигура, перетаскивание, ластик, линейка, Ctrl+Z/Ctrl+Y.
-// Запуск: node tools/undo_test.js
+// Запуск: node tools/tests/undo_test.js
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');

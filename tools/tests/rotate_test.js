@@ -1,6 +1,6 @@
 // rotate_test.js — проверка вращения объектов за ручку:
 // знак, фигура, сброс, отмена по Escape, сериализация.
-// Запуск: node tools/rotate_test.js <outfile.png>
+// Запуск: node tools/tests/rotate_test.js <outfile.png>
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');

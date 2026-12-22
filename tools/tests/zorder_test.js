@@ -1,7 +1,7 @@
 // zorder_test.js — ПКМ-меню объекта: замок + передний/задний план.
 // Проверяет: меню из 3 пунктов у курсора, переключение замка,
 // перестановку z-порядка фигур и откат по Ctrl+Z.
-// Запуск: node tools/zorder_test.js <outfile.png>
+// Запуск: node tools/tests/zorder_test.js <outfile.png>
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');

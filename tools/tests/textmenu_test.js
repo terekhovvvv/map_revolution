@@ -1,7 +1,7 @@
 // textmenu_test.js — меню «Подписи» (две круглые галочки) и «Обстановка»
 // в тулбаре: открытие/закрытие, раздельное скрытие текста, перенос
 // кнопок обстановки из левой панели, отсутствие «Сетки».
-// Запуск: node tools/textmenu_test.js <outfile.png>
+// Запуск: node tools/tests/textmenu_test.js <outfile.png>
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');

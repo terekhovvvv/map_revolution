@@ -1,6 +1,6 @@
 // pencil_test.js — проверка фигур «Стрелка» и «Карандаш»:
 // отрисовка, hitTest, поповер, перетаскивание, сериализация.
-// Запуск: node tools/pencil_test.js <outfile.png>
+// Запуск: node tools/tests/pencil_test.js <outfile.png>
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');

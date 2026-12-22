@@ -2,7 +2,7 @@
 // поднимает dev-сервер, открывает приложение безголовым Edge,
 // рисует линию/прямоугольник/эллипс/треугольник протяжкой мыши (CDP),
 // открывает поповер фигуры и снимает скриншоты.
-// Запуск: node tools/shape_test.js <outfile.png>
+// Запуск: node tools/tests/shape_test.js <outfile.png>
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
