@@ -57,26 +57,26 @@ async function main() {
     check('это наша разметка', r.body.toString('utf8').includes('БЕРЕСТА'));
 
     // JS — no-store
-    r = await get('/app/js/main.js');
+    r = await get('/js/main.js');
     check('main.js отдаётся (200)', r.status === 200);
     check('no-store для js', r.headers['cache-control'] === 'no-store');
 
     // JSON — no-store
-    r = await get('/app/data/base_overlay.json');
+    r = await get('/data/base_overlay.json');
     check('base_overlay.json отдаётся (200)', r.status === 200);
     check('no-store для json', r.headers['cache-control'] === 'no-store');
 
     // PNG — кэшируемая (без no-store), правильный MIME, тело целое
     const pngPath = path.join(__dirname, '..', '..', 'app', 'img', 'emblem.png');
     const pngSize = require('fs').statSync(pngPath).size;
-    r = await get('/app/img/emblem.png');
+    r = await get('/img/emblem.png');
     check('emblem.png отдаётся (200)', r.status === 200);
     check('Content-Type image/png', r.headers['content-type'] === 'image/png');
     check('картинки кэшируемы (нет no-store)', r.headers['cache-control'] !== 'no-store');
     check('тело картинки дошло целиком', r.body.length === pngSize);
 
     // Знак с кириллицей в пути (URL-encoded)
-    r = await get('/app/symbols/znaki_2/' + encodeURIComponent('кнп_мсб.png'));
+    r = await get('/symbols/znaki_2/' + encodeURIComponent('кнп_мсб.png'));
     check('знак с кириллическим именем отдаётся (200)', r.status === 200);
 
     // 404
@@ -90,10 +90,10 @@ async function main() {
 
     // Параллельные запросы (как браузер при загрузке страницы)
     const batch = await Promise.all([
-      get('/app/js/tools.js'),
-      get('/app/js/main.js'),
-      get('/app/css/style.css'),
-      get('/app/js/tour.js'),
+      get('/js/tools.js'),
+      get('/js/main.js'),
+      get('/css/style.css'),
+      get('/js/tour.js'),
       get('/index.html')
     ]);
     check('параллельные запросы — все 200', batch.every(x => x.status === 200));

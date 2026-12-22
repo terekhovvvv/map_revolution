@@ -39,7 +39,9 @@ class BerestaLauncher {
     static int Main(string[] args) {
         Console.OutputEncoding = Encoding.UTF8;
         Console.Title = "БЕРЕСТА";
-        root = Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory);
+        // Веб-корень — папка app рядом с exe (index.html лежит внутри неё)
+        root = Path.GetFullPath(Path.Combine(
+            AppDomain.CurrentDomain.BaseDirectory, "app"));
 
         int port = 7100;
         string host = "127.0.0.1";
@@ -126,10 +128,12 @@ class BerestaLauncher {
                 catch { Fail(client, ns, 400, "Bad Request"); return; }
                 if (urlPath == "/") urlPath = "/index.html";
 
-                // Защита от выхода за пределы корня (path traversal)
+                // Защита от выхода за пределы корня (path traversal);
+                // разделитель на конце — чтобы «..\app2\...» не проходил проверку
                 string rel = urlPath.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
                 string full = Path.GetFullPath(Path.Combine(root, rel));
-                if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase)) {
+                if (!full.StartsWith(root + Path.DirectorySeparatorChar,
+                        StringComparison.OrdinalIgnoreCase)) {
                     Fail(client, ns, 403, "Forbidden"); return;
                 }
 

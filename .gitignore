@@ -1,6 +1,7 @@
 .vs/
 node_modules/
 *_test.png
+shape_test_pop.png
 runtime/
 beresta_portable.zip
 

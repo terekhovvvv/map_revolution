@@ -32,14 +32,16 @@ const MIME = {
   '.woff2': 'font/woff2'
 };
 
-const ROOT = __dirname;
+const ROOT = path.join(__dirname, '..', 'app');
+// С разделителем на конце — чтобы «..\app2\...» не проходил проверку префикса
+const ROOT_PREFIX = ROOT + path.sep;
 
 const server = http.createServer((req, res) => {
   // Отрезаем query-string и защищаемся от выхода за пределы корня (path traversal)
   let urlPath = decodeURIComponent(req.url.split('?')[0]);
   if (urlPath === '/') urlPath = '/index.html';
   const filePath = path.normalize(path.join(ROOT, urlPath));
-  if (!filePath.startsWith(ROOT)) {
+  if (!filePath.startsWith(ROOT_PREFIX)) {
     res.writeHead(403); res.end('Forbidden'); return;
   }
   fs.readFile(filePath, (err, data) => {

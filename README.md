@@ -31,15 +31,14 @@ Windows): поднимает сервер на http://localhost:7100/ и отк�
 C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe -nologo -target:exe -win32icon:tools\emblem.ico -out:beresta.exe tools\BerestaLauncher.cs
 ```
 
-Запасной вариант — `beresta.bat` (использует `runtime\node.exe` или системный Node.js).
-
-Вручную:
+Запасной вариант для разработки — `tools\beresta.bat` (использует
+`tools\runtime\node.exe` или системный Node.js) или вручную:
 
 ```bash
-npm run dev          # поднимет сервер на http://localhost:7100/
+node tools/server.js   # поднимет сервер на http://localhost:7100/
 ```
 
-Либо просто открыть `index.html` двойным кликом — приложение полностью локальное
+Либо просто открыть `app/index.html` двойным кликом — приложение полностью локальное
 (`createImageBitmap`, `localStorage` и Canvas работают и с `file://`).
 
 ## Возможности
@@ -62,24 +61,31 @@ npm run dev          # поднимет сервер на http://localhost:7100/
 ## Структура
 
 ```
-beresta.exe         — автономный сервер с иконкой карты (двойной клик — и работает)
-beresta.bat         — запасной вариант запуска через Node.js (для разработки)
-index.html          — разметка: канва, панели, модальные окна
-server.js           — dev-сервер без зависимостей (--port/--host)
-package.json        — npm run dev
-app/css/style.css   — тема «Тактическое стекло», стеклянные панели
-app/js/viewport.js  — камера: зум от курсора, панорамирование, DPR
-app/js/calibration.js — геопривязка: аффинный МНК + меш узлов (билинейная интерполяция)
-app/js/gridmesh.js  — базовое положение сетки (зафиксировано пользователем; не править)
-app/js/demo.js      — процедурная демо-карта с авто-привязкой сетки
-app/js/tools.js     — линейка (метры, дирекционный угол) и условные знаки
-app/js/places.js    — реестр именованных объектов карты для поиска по названиям
-app/js/tour.js      — режим обучения: пошаговый тур с подсветкой элементов
-app/js/main.js      — события, режимы, поиск, статусбар, импорт/экспорт маркеров
-app/img/            — карта (map.png) и эмблема (emblem.png)
-tools/              — утилиты разработчика: исходник лаунчера (BerestaLauncher.cs),
-                      emblem.ico, генератор эмблемы (make_emblem.py), probe_widths.js
-tools/tests/        — автотесты (CDP-скриншоты интерфейса + exe_server_test.js)
+beresta.exe         — автономный сервер с иконкой карты (двойной клик — и работает);
+                      единственный файл программы в корне, веб-корень — папка app/
+app/                — всё приложение (то, что отдаётся в браузер)
+  index.html        — разметка: канва, панели, модальные окна
+  css/style.css     — тема «Тактическое стекло», стеклянные панели
+  js/viewport.js    — камера: зум от курсора, панорамирование, DPR
+  js/calibration.js — геопривязка: аффинный МНК + меш узлов (билинейная интерполяция)
+  js/gridmesh.js    — базовое положение сетки (зафиксировано пользователем; не править)
+  js/demo.js        — процедурная демо-карта с авто-привязкой сетки
+  js/tools.js       — линейка (метры, дирекционный угол) и условные знаки
+  js/places.js      — реестр именованных объектов карты для поиска по названиям
+  js/tour.js        — режим обучения: пошаговый тур с подсветкой элементов
+  js/main.js        — события, режимы, поиск, статусбар, импорт/экспорт маркеров
+  img/              — карта (map.png) и эмблема (emblem.png)
+  symbols/          — встроенные условные знаки (znaki_2)
+  data/             — базовая обстановка (base_overlay.json)
+tools/              — всё для разработки (пользователю не нужно)
+  BerestaLauncher.cs — исходник лаунчера beresta.exe
+  server.js         — dev-сервер без зависимостей (--port/--host)
+  beresta.bat       — запасной запуск через Node.js
+  package.json      — npm run dev
+  emblem.ico        — иконка exe; make_emblem.py — генератор эмблемы
+  probe_widths.js   — замер ширины панелей (автомасштаб)
+  tests/            — автотесты (CDP-скриншоты интерфейса + exe_server_test.js)
+  runtime/          — портативный Node.js для beresta.bat (локально, в git не входит)
 ```
 
 ## Производительность

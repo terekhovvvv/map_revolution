@@ -19,7 +19,7 @@ function check(name, cond) {
 }
 
 async function main() {
-  const server = spawn(process.execPath, ['server.js', '--port', String(APP_PORT)],
+  const server = spawn(process.execPath, ['tools/server.js', '--port', String(APP_PORT)],
     { stdio: 'ignore' });
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'edge-cdp-'));
   const edge = spawn(EDGE, [
