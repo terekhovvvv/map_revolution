@@ -44,7 +44,14 @@ const server = http.createServer((req, res) => {
   }
   fs.readFile(filePath, (err, data) => {
     if (err) { res.writeHead(404); res.end('Not found'); return; }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream' });
+    const ext = path.extname(filePath).toLowerCase();
+    const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream' };
+    // Код и данные — всегда свежие: иначе браузер держит в кэше старые
+    // JS/CSS и пользователь не видит обновлений программы.
+    // Картинки (карта ~15 МБ) остаются кэшируемыми — они меняются редко.
+    if (['.html', '.js', '.css', '.json'].includes(ext))
+      headers['Cache-Control'] = 'no-store';
+    res.writeHead(200, headers);
     res.end(data);
   });
 });
