@@ -455,6 +455,10 @@ class MarkerStore {
         };
         if (Number.isFinite(m.rot)) crec.rot = m.rot;
         if (m.locked) crec.locked = true;
+        // позиция и размер подписи, заданные вручную
+        if (Number.isFinite(m.labelGX)) crec.labelGX = m.labelGX;
+        if (Number.isFinite(m.labelGY)) crec.labelGY = m.labelGY;
+        if (Number.isFinite(m.labelScale)) crec.labelScale = m.labelScale;
         this.markers.push(crec);
       } else {
         const rec = {
@@ -479,6 +483,10 @@ class MarkerStore {
         if (Number.isFinite(m.rot)) rec.rot = m.rot;
         // замок: объект не выделяется и не редактируется в режиме обозначений
         if (m.locked) rec.locked = true;
+        // позиция и размер подписи, заданные вручную
+        if (Number.isFinite(m.labelGX)) rec.labelGX = m.labelGX;
+        if (Number.isFinite(m.labelGY)) rec.labelGY = m.labelGY;
+        if (Number.isFinite(m.labelScale)) rec.labelScale = m.labelScale;
         this.markers.push(rec);
       }
       this._nextId = Math.max(this._nextId, id + 1);
@@ -506,6 +514,10 @@ class MarkerStore {
         };
         if (Number.isFinite(s.rot)) prec.rot = s.rot;
         if (s.locked) prec.locked = true;
+        // позиция и размер подписи, заданные вручную
+        if (Number.isFinite(s.labelGX)) prec.labelGX = s.labelGX;
+        if (Number.isFinite(s.labelGY)) prec.labelGY = s.labelGY;
+        if (Number.isFinite(s.labelScale)) prec.labelScale = s.labelScale;
         this.shapes.push(prec);
         this._nextId = Math.max(this._nextId, pid + 1);
         continue;
@@ -521,6 +533,10 @@ class MarkerStore {
       };
       if (Number.isFinite(s.rot)) srec.rot = s.rot;
       if (s.locked) srec.locked = true;
+      // позиция и размер подписи, заданные вручную
+      if (Number.isFinite(s.labelGX)) srec.labelGX = s.labelGX;
+      if (Number.isFinite(s.labelGY)) srec.labelGY = s.labelGY;
+      if (Number.isFinite(s.labelScale)) srec.labelScale = s.labelScale;
       this.shapes.push(srec);
       this._nextId = Math.max(this._nextId, id + 1);
     }
@@ -569,11 +585,13 @@ class MarkerStore {
         MarkerStore.drawShape(ctx, s.shape, p1, p2, c, { selected: s.id === selectedId });
       ctx.restore();
 
-      // Подпись под фигурой (многострочная — переносы по Enter):
-      // жирный чёрный Arial, размер привязан к габаритам фигуры
+      // Подпись под фигурой: якорь под объектом + пользовательские
+      // смещение (перетаскивание) и множитель размера (ручка)
       if (s.label && showText) {
-        const lf = Math.max(9, Math.min(maxx - minx, maxy - miny) * 0.18);
-        MarkerStore._drawLabelPill(ctx, s.label, (minx + maxx) / 2, maxy + 6, lf);
+        const lm = this.labelMetrics(s);
+        const lp = this.labelPos(s);
+        MarkerStore._drawLabelPill(ctx, s.label, lp.x, lp.y, lm.fontPx);
+        if (s.id === selectedId) MarkerStore._drawLabelHandle(ctx, this.labelBox(s));
       }
     }
 
@@ -586,8 +604,6 @@ class MarkerStore {
         : isText ? Math.max(tm.w, tm.h, tm.fontPx)
         : 60;
       if (p.x < -pad || p.y < -pad || p.x > this.vp.w + pad || p.y > this.vp.h + pad) continue;
-      let labelDy = 15; // отступ подписи от центра знака
-      let labelFont = 13; // размер шрифта подписи (у знака — от его габаритов)
       let selR = 18;    // радиус рамки выбранного (круг — для точечных знаков)
       let selW = 0, selH = 0; // рамка выбранного текста (прямоугольник)
 
@@ -610,8 +626,6 @@ class MarkerStore {
           ctx.setLineDash([]);
         }
         ctx.restore();
-        labelDy = hS / 2 + 4;
-        labelFont = Math.max(9, hS * 0.22);
         selR = wS / 2 + 6;
       } else if (isText) {
         // Текстовая метка (как в draw.io): на карте — сам текст,
@@ -658,9 +672,12 @@ class MarkerStore {
       }
 
       // Подпись под значком (у текстовой метки подпись = сам текст):
-      // размер привязан к размеру знака — вместе растут, вместе мельчают
+      // якорь + пользовательские смещение и множитель размера
       if (m.label && !isText && showText) {
-        MarkerStore._drawLabelPill(ctx, m.label, p.x, p.y + labelDy, labelFont);
+        const lm = this.labelMetrics(m);
+        const lp = this.labelPos(m);
+        MarkerStore._drawLabelPill(ctx, m.label, lp.x, lp.y, lm.fontPx);
+        if (m.id === selectedId) MarkerStore._drawLabelHandle(ctx, this.labelBox(m));
       }
 
       // Рамка выбранного объекта: яркая — тёмная подложка + золотой пунктир.
@@ -750,6 +767,70 @@ class MarkerStore {
       return { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
     }
     return this.screenPos(m);
+  }
+
+  /* ─── Подпись объекта: метрики, позиция, рамка ─── */
+
+  /**
+   * Метрики подписи: авто-размер от габаритов объекта (привязан к карте)
+   * × пользовательский множитель labelScale (ручка у рамки подписи).
+   */
+  labelMetrics(m) {
+    const k = m.labelScale || 1;
+    let fontPx;
+    if (m.shape) {
+      const [p1, p2] = this.shapeScreenPts(m);
+      fontPx = Math.max(9, Math.min(Math.abs(p2.x - p1.x), Math.abs(p2.y - p1.y)) * 0.18) * k;
+    } else if (m.type === 'custom') {
+      const sym = this.symbolByKey(m.symbol);
+      const wS = this.customScreenSize(m);
+      const hS = sym && sym.h ? wS * sym.h / sym.w : wS;
+      fontPx = Math.max(9, hS * 0.22) * k;
+    } else {
+      fontPx = 13 * k;
+    }
+    const ctx = MarkerStore._measureCtx();
+    ctx.font = `bold ${Math.round(fontPx)}px Arial, sans-serif`;
+    const lines = MarkerStore._lines(m.label || '');
+    let w = 0;
+    for (const ln of lines) w = Math.max(w, ctx.measureText(ln).width);
+    const lineH = fontPx * 1.15;
+    return { fontPx, lines, lineH, w, h: lines.length * lineH };
+  }
+
+  /**
+   * Позиция подписи (центр по X, верх рамки) в экранных координатах.
+   * Если пользователь перетащил подпись, её якорь хранится в координатах
+   * сетки (labelGX/labelGY) и проецируется через калибровку — так подпись
+   * точно следует за курсором даже на искажённых участках сетки.
+   * Иначе — якорь по умолчанию под объектом.
+   */
+  labelPos(m) {
+    if (Number.isFinite(m.labelGX) && Number.isFinite(m.labelGY)) {
+      const px = this.cal.gridToPixel(m.labelGX, m.labelGY);
+      return this.vp.imageToScreen(px.x, px.y);
+    }
+    if (m.shape) {
+      const [p1, p2] = this.shapeScreenPts(m);
+      return { x: (p1.x + p2.x) / 2, y: Math.max(p1.y, p2.y) + 6 };
+    }
+    const p = this.screenPos(m);
+    let dy = 15;
+    if (m.type === 'custom') {
+      const sym = this.symbolByKey(m.symbol);
+      const wS = this.customScreenSize(m);
+      const hS = sym && sym.h ? wS * sym.h / sym.w : wS;
+      dy = hS / 2 + 4;
+    }
+    return { x: p.x, y: p.y + dy };
+  }
+
+  /** Рамка подписи в экранных координатах (хит-тест перетаскивания/ручки). */
+  labelBox(m) {
+    if (!m.label) return null;
+    const tm = this.labelMetrics(m);
+    const p = this.labelPos(m);
+    return { x: p.x - tm.w / 2, y: p.y, w: tm.w, h: tm.h, cx: p.x, cy: p.y + tm.h / 2 };
   }
 
   /**
@@ -976,6 +1057,34 @@ class MarkerStore {
     ctx.fillStyle = '#111';
     const lineH = fontPx * 1.15;
     lines.forEach((ln, i) => ctx.fillText(ln, cx, top + fontPx + i * lineH));
+  }
+
+  /**
+   * Рамка подписи выбранного объекта: тёмная подложка + золотой пунктир
+   * (подпись можно таскать) и золотой квадратик у правого нижнего угла —
+   * ручка размера подписи (множитель labelScale).
+   */
+  static _drawLabelHandle(ctx, box) {
+    if (!box) return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(box.x - 3, box.y - 3, box.w + 6, box.h + 6);
+    ctx.strokeStyle = 'rgba(15,20,26,0.85)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.strokeStyle = '#ffd54a';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([5, 4]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.rect(box.x + box.w - 4.5, box.y + box.h - 4.5, 9, 9);
+    ctx.fillStyle = '#ffd54a';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(15,20,26,0.95)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
   }
 
   /**

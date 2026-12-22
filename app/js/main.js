@@ -39,6 +39,8 @@ const App = {
   drawingShape: null,          // {shape,X1,Y1,X2,Y2} — фигура в процессе протяжки
   rotating: null,              // {id,cx,cy,startAngle,objRot,pre,moved} — жест вращения
   resizing: null,              // {id,handle,orig,pre,moved} — жест растягивания рамки фигуры
+  labelDrag: null,             // {id,grabDX,grabDY,pre,moved} — перетаскивание подписи объекта
+  labelResize: null,           // {id,origScale,cx,cy,startDist,pre,moved} — размер подписи за уголок
   eraserBox: null,             // {x0,y0,x1,y1} — рамка множественного выделения ластика (экран)
   _histArmed: { label: true, rot: true }, // одна запись в истории на сеанс правки
 
@@ -778,6 +780,46 @@ function setMode(mode) {
 
 let drag = null; // {button, startX, startY, lastX, lastY, moved}
 
+/**
+ * Попытка начать жест с подписью выбранного объекта (по приоритету):
+ * золотой уголок у правого нижнего угла рамки — размер подписи;
+ * сама рамка (±4 px) — перетаскивание подписи.
+ * Возвращает true, если жест начат (событие потреблено).
+ */
+function tryLabelGesture(sel, e) {
+  if (!sel || sel.locked || !sel.label || !App.showText) return false;
+  const lb = App.markers.labelBox(sel);
+  if (!lb) return false;
+  const hx = lb.x + lb.w, hy = lb.y + lb.h; // уголок размера
+  if (Math.hypot(e.clientX - hx, e.clientY - hy) <= 8) {
+    App.labelResize = {
+      id: sel.id, origScale: sel.labelScale || 1,
+      cx: lb.cx, cy: lb.cy,
+      startDist: Math.max(8, Math.hypot(e.clientX - lb.cx, e.clientY - lb.cy)),
+      pre: History.snapshot(), moved: false
+    };
+    App.canvas.setPointerCapture(e.pointerId);
+    return true;
+  }
+  if (e.clientX >= lb.x - 4 && e.clientX <= lb.x + lb.w + 4 &&
+      e.clientY >= lb.y - 4 && e.clientY <= lb.y + lb.h + 4) {
+    // Захват: разница курсор↔якорь подписи в координатах сетки, чтобы
+    // подпись шла строго за курсором даже на искажённых участках сетки
+    const i0 = App.vp.screenToImage(e.clientX, e.clientY);
+    const g0 = App.cal.pixelToGrid(i0.x, i0.y);
+    const lp = App.markers.labelPos(sel);
+    const il = App.vp.screenToImage(lp.x, lp.y);
+    const gl = App.cal.pixelToGrid(il.x, il.y);
+    App.labelDrag = {
+      id: sel.id, grabDX: g0.X - gl.X, grabDY: g0.Y - gl.Y,
+      pre: History.snapshot(), moved: false
+    };
+    App.canvas.setPointerCapture(e.pointerId);
+    return true;
+  }
+  return false;
+}
+
 function bindEvents() {
   const cv = App.canvas;
 
@@ -824,6 +866,8 @@ function bindEvents() {
           cv.setPointerCapture(e.pointerId);
           return;
         }
+        // Подпись объекта: уголок размера / перетаскивание рамки
+        if (tryLabelGesture(sel, e)) return;
         // Сам объект под курсором — перетаскивание (клик без сдвига
         // просто перечитает карточку в mouseup)
         const hit = App.markers.hitTest(e.clientX, e.clientY, true);
@@ -873,6 +917,8 @@ function bindEvents() {
           cv.setPointerCapture(e.pointerId);
           return;
         }
+        // Подпись выбранного объекта: уголок размера / перетаскивание
+        if (sel && tryLabelGesture(sel, e)) return;
       }
       // Сначала — захват существующего знака/фигуры для перетаскивания:
       // короткий клик (без сдвига) откроет карточку, сдвиг — переместит объект.
@@ -960,6 +1006,29 @@ function bindEvents() {
         if (App.selectedMarker === r.id)
           $('mpRotInput').value = String(((Math.round(m.rot * 180 / Math.PI) % 360) + 360) % 360);
       }
+    } else if (App.labelResize) {
+      // Размер подписи: тянем золотой уголок её рамки (дистанция до центра)
+      const lr = App.labelResize;
+      const m = App.markers.byId(lr.id);
+      if (m) {
+        const d = Math.max(8, Math.hypot(e.clientX - lr.cx, e.clientY - lr.cy));
+        m.labelScale = Math.min(6, Math.max(0.3, lr.origScale * d / lr.startDist));
+        lr.moved = true;
+      }
+    } else if (App.labelDrag) {
+      // Перетаскивание подписи: якорь хранится в координатах сетки
+      // (привязан к карте, проецируется через калибровку при отрисовке)
+      const ld = App.labelDrag;
+      const m = App.markers.byId(ld.id);
+      if (m) {
+        const img = App.vp.screenToImage(e.clientX, e.clientY);
+        const g = App.cal.pixelToGrid(img.x, img.y);
+        const nX = g.X - ld.grabDX, nY = g.Y - ld.grabDY;
+        if (nX !== m.labelGX || nY !== m.labelGY) {
+          m.labelGX = nX; m.labelGY = nY;
+          ld.moved = true;
+        }
+      }
     } else if (App.dragObj) {
       // Перетаскивание знака/фигуры зажатой ЛКМ: экран → пиксели → сетка
       const m = App.markers.byId(App.dragObj.id);
@@ -985,7 +1054,7 @@ function bindEvents() {
 
     // Курсор над ручками выбранной фигуры (когда нет активного жеста)
     const idle = !drag && !App.dragObj && !App.drawingShape && !App.rotating &&
-                 !App.eraserBox && !App.resizing;
+                 !App.eraserBox && !App.resizing && !App.labelDrag && !App.labelResize;
     if (idle && App.selectedMarker !== null &&
         (App.mode === 'marker' || App.mode === 'pan')) {
       const sel = App.markers.byId(App.selectedMarker);
@@ -995,6 +1064,15 @@ function bindEvents() {
       if (!hh && sel && !sel.locked) {
         const rh = App.markers.rotationHandle(sel);
         if (rh && Math.hypot(e.clientX - rh.x, e.clientY - rh.y) <= 13) cur = 'grab';
+        // Подпись: уголок — размер, рамка — перетаскивание
+        if (!cur && sel.label && App.showText) {
+          const lb = App.markers.labelBox(sel);
+          if (lb) {
+            if (Math.hypot(e.clientX - (lb.x + lb.w), e.clientY - (lb.y + lb.h)) <= 8) cur = 'nwse-resize';
+            else if (e.clientX >= lb.x - 4 && e.clientX <= lb.x + lb.w + 4 &&
+                     e.clientY >= lb.y - 4 && e.clientY <= lb.y + lb.h + 4) cur = 'move';
+          }
+        }
       }
       cv.style.cursor = cur;
     } else if (idle) {
@@ -1009,7 +1087,8 @@ function bindEvents() {
   // курсор может оказаться над панелями (поповер, тулбар)
   window.addEventListener('mousemove', e => {
     if (e.target === cv) return; // над канвой уже обработано
-    if (drag || App.dragObj || App.drawingShape || App.rotating || App.eraserBox || App.resizing) onMouseMove(e);
+    if (drag || App.dragObj || App.drawingShape || App.rotating || App.eraserBox || App.resizing ||
+        App.labelDrag || App.labelResize) onMouseMove(e);
   });
 
   const onMouseUp = e => {
@@ -1042,6 +1121,22 @@ function bindEvents() {
       const rz = App.resizing;
       App.resizing = null;
       if (rz.moved) History.push(rz.pre); // растягивание — одна запись в истории
+      requestRender();
+      return;
+    }
+    // Завершение изменения размера подписи
+    if (App.labelResize) {
+      const lr = App.labelResize;
+      App.labelResize = null;
+      if (lr.moved) History.push(lr.pre); // одна запись в истории
+      requestRender();
+      return;
+    }
+    // Завершение перетаскивания подписи
+    if (App.labelDrag) {
+      const ld = App.labelDrag;
+      App.labelDrag = null;
+      if (ld.moved) History.push(ld.pre); // одна запись в истории
       requestRender();
       return;
     }
@@ -1093,7 +1188,8 @@ function bindEvents() {
   cv.addEventListener('mouseup', onMouseUp);
   window.addEventListener('mouseup', e => {
     if (e.target === cv) return;
-    if (drag || App.dragObj || App.drawingShape || App.rotating || App.eraserBox || App.resizing) onMouseUp(e);
+    if (drag || App.dragObj || App.drawingShape || App.rotating || App.eraserBox || App.resizing ||
+        App.labelDrag || App.labelResize) onMouseUp(e);
   });
 
   cv.addEventListener('mouseleave', () => {
@@ -1195,6 +1291,15 @@ function bindEvents() {
         }
         requestRender();
       }
+      else if (App.labelResize) {
+        // отмена изменения размера подписи — вернуть исходный множитель
+        const lr = App.labelResize;
+        App.labelResize = null;
+        const m = App.markers.byId(lr.id);
+        if (m) m.labelScale = lr.origScale;
+        requestRender();
+      }
+      else if (App.labelDrag) { App.labelDrag = null; requestRender(); }
       else if (App.drawingShape) { App.drawingShape = null; requestRender(); }
       // Esc при линейке завершает замер — и сразу обзор (как ПКМ)
       else if (App.mode === 'ruler') { finishRuler(); setMode('pan'); }
