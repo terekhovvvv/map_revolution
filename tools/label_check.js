@@ -70,7 +70,8 @@ async function main() {
         { id: 303, type: 'text', color: 'red', X: 36.5, Y: 10.4, label: 'Пост', size: 0.3, outline: false }
       ]);
     })()`);
-    // Размер пользовательского текста не зависит от зума, подложки — зависит
+    // Текст привязан к карте: размер растёт пропорционально зуму
+    // (как у знаков и как у подложки — «фактический размер на местности»)
     const fixed = await evalJs(`(() => {
       const m = App.markers.byId(303);
       const b = App.markers.base.markers[0];
@@ -81,11 +82,11 @@ async function main() {
       return { user1: a1, user2: a2, base1: b1, base2: b2 };
     })()`);
     console.log('fontPx текст при зуме 0.5/2.0:', JSON.stringify(fixed));
-    if (Math.abs(fixed.user1 - fixed.user2) > 0.01)
-      throw new Error('ПРОВАЛ: пользовательский текст масштабируется с зумом');
+    if (Math.abs(fixed.user1 * 4 - fixed.user2) > 0.5)
+      throw new Error('ПРОВАЛ: пользовательский текст не масштабируется с картой');
     if (Math.abs(fixed.base1 * 4 - fixed.base2) > 0.5)
-      throw new Error('ПРОВАЛ: текст подложки перестал масштабироваться');
-    console.log('размер текста фиксирован, подложка масштабируется — OK');
+      throw new Error('ПРОВАЛ: текст подложки не масштабируется с картой');
+    console.log('текст и подложка масштабируются с картой — OK');
     // крупный масштаб: центр на подпись прямоугольника
     await evalJs(`(() => {
       const g = App.cal.gridToPixel(36.5, 10.5);

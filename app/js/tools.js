@@ -536,9 +536,6 @@ class MarkerStore {
     this.markers = []; this.shapes = []; this._nextId = 1;
     this.fromJSON(Array.isArray(data.markers) ? data.markers : []);
     this.fromJSONShapes(Array.isArray(data.shapes) ? data.shapes : []);
-    // Тексты подложки («Рабочая карта…») — часть листа: масштабируются
-    // вместе с картой, в отличие от пользовательских текстовых меток
-    for (const m of this.markers) m.mapScaled = true;
     this.base = { markers: this.markers, shapes: this.shapes };
     this.markers = keepM; this.shapes = keepS; this._nextId = keepId;
   }
@@ -573,9 +570,10 @@ class MarkerStore {
       ctx.restore();
 
       // Подпись под фигурой (многострочная — переносы по Enter):
-      // простой чёрный текст Arial фиксированного размера
+      // жирный чёрный Arial, размер привязан к габаритам фигуры
       if (s.label && showText) {
-        MarkerStore._drawLabelPill(ctx, s.label, (minx + maxx) / 2, maxy + 10);
+        const lf = Math.max(9, Math.min(maxx - minx, maxy - miny) * 0.18);
+        MarkerStore._drawLabelPill(ctx, s.label, (minx + maxx) / 2, maxy + 6, lf);
       }
     }
 
@@ -589,6 +587,7 @@ class MarkerStore {
         : 60;
       if (p.x < -pad || p.y < -pad || p.x > this.vp.w + pad || p.y > this.vp.h + pad) continue;
       let labelDy = 15; // отступ подписи от центра знака
+      let labelFont = 13; // размер шрифта подписи (у знака — от его габаритов)
       let selR = 18;    // радиус рамки выбранного (круг — для точечных знаков)
       let selW = 0, selH = 0; // рамка выбранного текста (прямоугольник)
 
@@ -612,6 +611,7 @@ class MarkerStore {
         }
         ctx.restore();
         labelDy = hS / 2 + 4;
+        labelFont = Math.max(9, hS * 0.22);
         selR = wS / 2 + 6;
       } else if (isText) {
         // Текстовая метка (как в draw.io): на карте — сам текст,
@@ -657,9 +657,10 @@ class MarkerStore {
         ctx.restore();
       }
 
-      // Подпись под значком (у текстовой метки подпись = сам текст)
+      // Подпись под значком (у текстовой метки подпись = сам текст):
+      // размер привязан к размеру знака — вместе растут, вместе мельчают
       if (m.label && !isText && showText) {
-        MarkerStore._drawLabelPill(ctx, m.label, p.x, p.y + labelDy);
+        MarkerStore._drawLabelPill(ctx, m.label, p.x, p.y + labelDy, labelFont);
       }
 
       // Рамка выбранного объекта: яркая — тёмная подложка + золотой пунктир.
@@ -914,10 +915,9 @@ class MarkerStore {
    * (зависит от шрифта и начертания), высота по строкам.
    */
   textMetrics(m) {
-    // Пользовательский текст — фактический экранный размер: не зависит
-    // от зума карты. Тексты подложки (mapScaled) масштабируются с картой.
-    const fontPx = Math.max((m.size || 0.3) * this.cal.pixelsPerSquare() *
-      (m.mapScaled ? this.vp.scale : 1), 6);
+    // Размер текста привязан к карте (фактический размер на местности):
+    // при зуме текст растёт и мельчит вместе с местностью, как на бумажной карте
+    const fontPx = Math.max((m.size || 0.3) * this.cal.pixelsPerSquare() * this.vp.scale, 6);
     const ctx = MarkerStore._measureCtx();
     ctx.font = MarkerStore._fontCss(m, fontPx);
     const lines = MarkerStore._lines(m.label || '');
@@ -963,17 +963,19 @@ class MarkerStore {
   }
 
   /**
-   * Подпись элемента на карте: обычный чёрный текст Arial без подложки,
-   * многострочный — строки друг под другом. Размер фиксированный экранный
-   * (13 px) — не зависит от масштаба карты.
+   * Подпись элемента на карте: жирный чёрный текст Arial без подложки,
+   * многострочный — строки друг под другом. Размер (fontPx) передаёт
+   * вызывающий код — он привязан к размеру объекта и масштабируется
+   * вместе с картой, как подписи на бумажной карте.
    * (cx, top) — центр по X и верх текста в экранных координатах.
    */
-  static _drawLabelPill(ctx, text, cx, top) {
+  static _drawLabelPill(ctx, text, cx, top, fontPx = 13) {
     const lines = MarkerStore._lines(text);
-    ctx.font = 'bold 13px Arial, sans-serif';
+    ctx.font = `bold ${Math.round(fontPx)}px Arial, sans-serif`;
     ctx.textAlign = 'center';
     ctx.fillStyle = '#111';
-    lines.forEach((ln, i) => ctx.fillText(ln, cx, top + 13 + i * 15));
+    const lineH = fontPx * 1.15;
+    lines.forEach((ln, i) => ctx.fillText(ln, cx, top + fontPx + i * lineH));
   }
 
   /**
