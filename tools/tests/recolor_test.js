@@ -78,6 +78,10 @@ async function main() {
     await evalJs("document.getElementById('btnMarker').click()");
     check('поле поворота отображается без стрелок-спиннеров', await evalJs(
       "getComputedStyle(document.getElementById('mpRotInput')).appearance === 'textfield'"));
+    check('дополнительный раздел содержит все 376 встроенных PNG', await evalJs(
+      "document.querySelectorAll('#additionalBuiltinPalette .msym').length === 376"));
+    check('основной раздел сохраняет прежние 21 знак', await evalJs(
+      "document.querySelectorAll('#builtinPalette .msym').length === 21"));
 
     const shapes = ['ellipse', 'rect', 'triangle', 'line', 'arrow'];
     for (let i = 0; i < shapes.length; i++) {

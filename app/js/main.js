@@ -1621,13 +1621,17 @@ function buildSymbolButton(s, deletable = true) {
  * не удаляются и не попадают в экспорт обстановки.
  */
 function loadBuiltinSymbols() {
-  if (typeof BUILTIN_SYMBOLS === 'undefined') return;
-  for (const b of BUILTIN_SYMBOLS) {
+  const symbols = [
+    ...(typeof BUILTIN_SYMBOLS === 'undefined' ? [] : BUILTIN_SYMBOLS),
+    ...(typeof ADDITIONAL_BUILTIN_SYMBOLS === 'undefined' ? [] : ADDITIONAL_BUILTIN_SYMBOLS)
+  ];
+  for (const b of symbols) {
     if (App.markers.symbolByKey(b.key)) continue; // уже добавлен
     const rec = App.markers.addSymbol(b.name, b.src, b.key, '');
     if (rec) rec.builtin = true;
   }
   buildBuiltinPalette();
+  buildAdditionalBuiltinPalette();
 }
 
 /** Палитра встроенных знаков: раздел «Условные обозначения» левой панели. */
@@ -1636,9 +1640,20 @@ function buildBuiltinPalette() {
   const box = $('builtinPalette');
   if (!sec || !box) return;
   box.innerHTML = '';
-  const builtins = App.markers.symbols.filter(s => s.builtin);
+  const builtins = App.markers.symbols.filter(s => s.builtin && !s.key.startsWith('b_extra_'));
   if (!builtins.length) { sec.classList.add('hidden'); return; }
   sec.classList.remove('hidden');
+  for (const s of builtins) box.appendChild(buildSymbolButton(s, false));
+}
+
+/** Встроенный комплект в разделе «Доп. усл. обозначения». */
+function buildAdditionalBuiltinPalette() {
+  const sec = $('additionalBuiltinSymSec');
+  const box = $('additionalBuiltinPalette');
+  if (!sec || !box) return;
+  box.innerHTML = '';
+  const builtins = App.markers.symbols.filter(s => s.builtin && s.key.startsWith('b_extra_'));
+  sec.classList.toggle('hidden', !builtins.length);
   for (const s of builtins) box.appendChild(buildSymbolButton(s, false));
 }
 
