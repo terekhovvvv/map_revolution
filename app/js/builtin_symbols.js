@@ -7,15 +7,15 @@
  * src — путь к PNG относительно index.html.
  */
 const BUILTIN_SYMBOLS = [
-  { key: 'b_znak_011_str5',  name: 'Знак 011 (стр. 5)',  src: 'symbols/znaki_2/znak_011_str5.png' },
-  { key: 'b_znak_014_str5',  name: 'Знак 014 (стр. 5)',  src: 'symbols/znaki_2/znak_014_str5.png' },
-  { key: 'b_znak_120_str9',  name: 'Знак 120 (стр. 9)',  src: 'symbols/znaki_2/znak_120_str9.png' },
-  { key: 'b_znak_121_str9',  name: 'Знак 121 (стр. 9)',  src: 'symbols/znaki_2/znak_121_str9.png' },
-  { key: 'b_znak_153_str10', name: 'Знак 153 (стр. 10)', src: 'symbols/znaki_2/znak_153_str10.png' },
-  { key: 'b_znak_154_str10', name: 'Знак 154 (стр. 10)', src: 'symbols/znaki_2/znak_154_str10.png' },
-  { key: 'b_znak_186_str12', name: 'Знак 186 (стр. 12)', src: 'symbols/znaki_2/znak_186_str12.png' },
-  { key: 'b_znak_187_str12', name: 'Знак 187 (стр. 12)', src: 'symbols/znaki_2/znak_187_str12.png' },
-  { key: 'b_knp_msb',        name: 'КНП МСБ',            src: 'symbols/znaki_2/кнп_мсб.png' },
-  { key: 'b_knp_msbr',       name: 'КНП МСБр',           src: 'symbols/znaki_2/кнп_мсбр.png' },
-  { key: 'b_knp_msd',        name: 'КНП МСД',            src: 'symbols/znaki_2/кнп_мсд.png' }
+  { key: 'b_znak_011_str5',  name: 'Знак 011 (стр. 5)',  src: 'symbols/znaki_2/znak_011_str5.svg' },
+  { key: 'b_znak_014_str5',  name: 'Знак 014 (стр. 5)',  src: 'symbols/znaki_2/znak_014_str5.svg' },
+  { key: 'b_znak_120_str9',  name: 'Знак 120 (стр. 9)',  src: 'symbols/znaki_2/znak_120_str9.svg' },
+  { key: 'b_znak_121_str9',  name: 'Знак 121 (стр. 9)',  src: 'symbols/znaki_2/znak_121_str9.svg' },
+  { key: 'b_znak_153_str10', name: 'Знак 153 (стр. 10)', src: 'symbols/znaki_2/znak_153_str10.svg' },
+  { key: 'b_znak_154_str10', name: 'Знак 154 (стр. 10)', src: 'symbols/znaki_2/znak_154_str10.svg' },
+  { key: 'b_znak_186_str12', name: 'Знак 186 (стр. 12)', src: 'symbols/znaki_2/znak_186_str12.svg' },
+  { key: 'b_znak_187_str12', name: 'Знак 187 (стр. 12)', src: 'symbols/znaki_2/znak_187_str12.svg' },
+  { key: 'b_knp_msb',        name: 'КНП МСБ',            src: 'symbols/znaki_2/кнп_мсб.svg' },
+  { key: 'b_knp_msbr',       name: 'КНП МСБр',           src: 'symbols/znaki_2/кнп_мсбр.svg' },
+  { key: 'b_knp_msd',        name: 'КНП МСД',            src: 'symbols/znaki_2/кнп_мсд.svg' }
 ];
