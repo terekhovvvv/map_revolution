@@ -471,7 +471,19 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
 .popover .row { margin: 8px 0; display: flex; gap: 8px; align-items: center; }
 .popover label { display: flex; justify-content: space-between; width: 100%; gap: 8px; align-items: center; }
 .popover input[type="number"] { width: 100px; }
-#mpRotInput { width: 54px; text-align: right; }
+#mpRotInput { width: 54px; text-align: right; appearance: textfield; -moz-appearance: textfield; }
+#mpRotInput::-webkit-outer-spin-button,
+#mpRotInput::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+#mpColorRow .mp-color {
+  width: 24px; height: 24px; min-width: 24px; padding: 0;
+  border: 2px solid rgba(255,255,255,0.35); border-radius: 50%;
+}
+#mpColorRed { background: #ff0000; }
+#mpColorBlue { background: #0000ff; }
+#mpColorRow .mp-color.active {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px var(--accent);
+}
 .popover input[type="text"] { width: 100%; margin: 7px 0; }
 .popover textarea {
   width: 100%; margin: 7px 0; resize: vertical;

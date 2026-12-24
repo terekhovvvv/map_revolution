@@ -76,6 +76,8 @@ async function main() {
     await sleep(100);
     await evalJs("document.getElementById('btnHelpClose').click()");
     await evalJs("document.getElementById('btnMarker').click()");
+    check('поле поворота отображается без стрелок-спиннеров', await evalJs(
+      "getComputedStyle(document.getElementById('mpRotInput')).appearance === 'textfield'"));
 
     const shapes = ['ellipse', 'rect', 'triangle', 'line', 'arrow'];
     for (let i = 0; i < shapes.length; i++) {
@@ -130,7 +132,24 @@ async function main() {
     })()`);
     check('парный PNG: при выделении активен красный', await evalJs(
       "document.querySelector('.mcolor[data-color=\"red\"]').classList.contains('active')"));
-    await evalJs("document.querySelector('.mcolor[data-color=\"blue\"]').click()");
+    check('карточка PNG: название картинки скрыто', await evalJs(
+      "document.getElementById('mpTitle').classList.contains('hidden')"));
+    check('карточка PNG: видна строка цвета', await evalJs(
+      "!!document.getElementById('mpColorRow') && " +
+      "!document.getElementById('mpColorRow').classList.contains('hidden')"));
+    check('карточка PNG: два круглых значка без текста', await evalJs(`(() => {
+      const buttons = [...document.querySelectorAll('#mpColorRow .mp-color')];
+      return buttons.length === 2 && buttons.every(b => !b.textContent.trim() &&
+        getComputedStyle(b).borderRadius === '50%');
+    })()`));
+    check('карточка PNG: кружки имеют подсказки и активный красный', await evalJs(`(() => {
+      const red = document.getElementById('mpColorRed');
+      const blue = document.getElementById('mpColorBlue');
+      return red && blue && red.title === 'Красный' && blue.title === 'Синий' &&
+        red.classList.contains('active');
+    })()`));
+    const popupColorReady = await evalJs("!!document.getElementById('mpColorBlue')");
+    if (popupColorReady) await evalJs("document.getElementById('mpColorBlue').click()");
     const pngSwitched = await evalJs(
       "App.markers.byId(window.recolorId).symbol === 'b_knp_msbr_blue'");
     check('парный PNG: красный заменяется синим', pngSwitched);
@@ -152,7 +171,7 @@ async function main() {
       await evalJs('showMarkerPop(App.markers.byId(window.recolorId))');
       check('парный PNG: после повторного синего палитра показывает синий', await evalJs(
         "document.querySelector('.mcolor[data-color=\"blue\"]').classList.contains('active')"));
-      await evalJs("document.querySelector('.mcolor[data-color=\"red\"]').click()");
+      await evalJs("document.getElementById('mpColorRed').click()");
       check('парный PNG: синий переключается обратно на красный', await evalJs(
         "App.markers.byId(window.recolorId).symbol === 'b_knp_msbr'"));
     }
@@ -166,6 +185,10 @@ async function main() {
     await evalJs("document.querySelector('.mcolor[data-color=\"blue\"]').click()");
     check('чёрный PNG без пары не меняется', await evalJs(
       "App.markers.byId(window.recolorId).symbol === 'b_znak_014_str5'"));
+    check('карточка знака без пары: название и выбор цвета скрыты', await evalJs(
+      "document.getElementById('mpTitle').classList.contains('hidden') && " +
+      "!!document.getElementById('mpColorRow') && " +
+      "document.getElementById('mpColorRow').classList.contains('hidden')"));
 
     await evalJs(`(() => {
       const m = App.markers.add('custom', 'red', 37, 15);

@@ -1689,6 +1689,8 @@ function syncMarkerColor(color) {
   App.markerColor = color;
   $('markerColorsAll').querySelectorAll('.mcolor').forEach(btn =>
     btn.classList.toggle('active', btn.dataset.color === color));
+  $('mpColorRow').querySelectorAll('.mp-color').forEach(btn =>
+    btn.classList.toggle('active', btn.dataset.color === color));
 }
 
 function symbolVariantKey(symbolKey, color) {
@@ -1705,11 +1707,11 @@ function symbolVariantColor(symbolKey) {
 
 function showMarkerPop(m) {
   App.selectedMarker = m.id;
+  const symbolColor = m.type === 'custom' ? symbolVariantColor(m.symbol) : null;
   if (m.shape && MARKER_COLORS[m.color]) syncMarkerColor(m.color);
-  else if (m.type === 'custom') {
-    const color = symbolVariantColor(m.symbol);
-    if (color) syncMarkerColor(color);
-  }
+  else if (symbolColor) syncMarkerColor(symbolColor);
+  $('mpTitle').classList.toggle('hidden', m.type === 'custom');
+  $('mpColorRow').classList.toggle('hidden', !symbolColor);
   App._histArmed.label = true; // следующая правка подписи/размера/угла — новая запись в истории
   App._histArmed.rot = true;
   $('markerPop').classList.remove('hidden');
@@ -1969,6 +1971,11 @@ function bindMarkerUI() {
         m.color = color;
         requestRender();
       }
+    }));
+  $('mpColorRow').querySelectorAll('.mp-color').forEach(btn =>
+    btn.addEventListener('click', () => {
+      const paletteBtn = $('markerColorsAll').querySelector(`.mcolor[data-color="${btn.dataset.color}"]`);
+      if (paletteBtn) paletteBtn.click();
     }));
   $('btnMoreColors').addEventListener('click', () => {
     const ex = $('markerColorsExtra');
