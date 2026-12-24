@@ -12,7 +12,9 @@ const STEM = OUT.replace(/\.png$/i, '');
 const shotName = suffix => `${STEM.replace(/_test$/, '')}_${suffix}_test.png`;
 const PORT = 9229;
 const APP_PORT = 7142;
-const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+const BROWSER = process.platform === 'darwin'
+  ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+  : 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const URL_APP = `http://localhost:${APP_PORT}/`;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -20,7 +22,7 @@ async function main() {
   const server = spawn(process.execPath, ['tools/server.js', '--port', String(APP_PORT)],
     { stdio: 'ignore' });
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'edge-cdp-'));
-  const edge = spawn(EDGE, [
+  const browser = spawn(BROWSER, [
     '--headless=new', '--disable-gpu', '--window-size=1600,900',
     `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
     'about:blank'
@@ -184,7 +186,7 @@ async function main() {
     console.log('ИТОГ: OK');
     ws.close();
   } finally {
-    edge.kill();
+    browser.kill();
     server.kill();
     await sleep(1000);
     for (let i = 0; i < 5; i++) {
