@@ -30,6 +30,16 @@ class SymbolColorsTest(unittest.TestCase):
                         visible[int(a.shape[0] * 0.85):, :] = False
                     np.testing.assert_array_equal(rgb[visible], np.broadcast_to(expected, (visible.sum(), 3)))
 
+    def test_time_labels_are_removed_from_all_four_variants(self):
+        for stem in ("znak_186_str12", "znak_187_str12"):
+            for suffix in ("", "_blue"):
+                file = SYMBOLS / f"{stem}{suffix}.png"
+                with self.subTest(symbol=file.name):
+                    with Image.open(file) as im:
+                        a = np.array(im.convert("RGBA"))
+                    label_area = a[int(a.shape[0] * 0.85):, :, :]
+                    self.assertEqual(0, int(label_area[:, :, 3].max()))
+
 
 if __name__ == "__main__":
     unittest.main()
