@@ -22,7 +22,8 @@ const App = {
   ruler: null,       // Ruler
   markers: null,     // MarkerStore
 
-  bitmap: null,      // ImageBitmap | HTMLCanvasElement текущей карты
+  bitmap: null,      // ImageBitmap | HTMLCanvasElement чистой карты
+  cityLabelsBitmap: null, // прозрачный слой жёлтых названий городов
   imgW: 0, imgH: 0,
   imageKey: 'demo',  // ключ текущей карты (встроенная / фолбэк-демо)
 
@@ -54,13 +55,20 @@ const App = {
   highlight: null,             // {kind:'square'|'point', X, Y, until} | {kind:'points', pts:[{X,Y}], until}
   showGrid: false,             // поверх скана: расчётная сетка для визуальной проверки
   showText: true,              // подписи элементов: под знаками/фигурами и текстовые метки
-  showBaseText: true           // подпись карты: шапка листа («Рабочая карта…»)
+  showBaseText: true,          // подпись карты: шапка листа («Рабочая карта…»)
+  showObjects: true,           // пользовательские знаки, фигуры и текстовые метки
+  showCityLabels: true         // жёлтые названия городов поверх чистой подложки
 };
 
 /* ─────────── Утилиты ─────────── */
 
 const $ = id => document.getElementById(id);
 const pad2 = n => String(n).padStart(2, '0');
+
+/** Скрытые пользовательские объекты нельзя выбрать, изменить или стереть кликом. */
+function hitVisibleMarker(sx, sy, skipLocked = false) {
+  return App.showObjects ? App.markers.hitTest(sx, sy, skipLocked) : null;
+}
 
 let toastTimer = null;
 function toast(msg, ms = 2800) {
@@ -164,6 +172,13 @@ function render() {
       ctx.setTransform(vp.scale * dpr, 0, 0, vp.scale * dpr, vp.tx * dpr, vp.ty * dpr);
       // источник и приёмник совпадают в пиксельных координатах — масштаб делает трансформ
       ctx.drawImage(App.bitmap, sx, sy, ex - sx, ey - sy, sx, sy, ex - sx, ey - sy);
+      // Городские подписи — отдельный растровый слой в тех же координатах карты.
+      // Виден только на страницах с картой и не затрагивает чистую подложку.
+      if (App.showCityLabels && App.cityLabelsBitmap &&
+          App.cityLabelsBitmap.width === App.imgW && App.cityLabelsBitmap.height === App.imgH) {
+        ctx.drawImage(App.cityLabelsBitmap, sx, sy, ex - sx, ey - sy,
+          sx, sy, ex - sx, ey - sy);
+      }
     }
   }
 
@@ -177,7 +192,8 @@ function render() {
     drawHighlight(ctx);
     const hover = rulerHoverGrid();
     App.ruler.render(ctx, hover);
-    App.markers.render(ctx, App.selectedMarker, { showText: App.showText });
+    if (App.showObjects)
+      App.markers.render(ctx, App.selectedMarker, { showText: App.showText });
     drawShapePreview(ctx);
     drawEraserCursor(ctx);
     drawEraserBox(ctx);
@@ -871,7 +887,7 @@ function bindEvents() {
         if (tryLabelGesture(sel, e)) return;
         // Сам объект под курсором — перетаскивание (клик без сдвига
         // просто перечитает карточку в mouseup)
-        const hit = App.markers.hitTest(e.clientX, e.clientY, true);
+        const hit = hitVisibleMarker(e.clientX, e.clientY, true);
         if (hit && hit.id === sel.id) {
           App.dragObj = { id: sel.id, lastGrid: null, moved: false, pre: History.snapshot() };
           cv.setPointerCapture(e.pointerId);
@@ -889,6 +905,10 @@ function bindEvents() {
       App.eraserBox = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY };
       cv.setPointerCapture(e.pointerId);
     } else if (e.button === 0 && App.mode === 'marker' && App.cal.isReady) {
+      if (!App.showObjects && (App.markerType || App.shapeType)) {
+        toast('Сначала включите отображение знаков и элементов в меню «Подписи»');
+        return;
+      }
       // Ручка вращения выбранного объекта — приоритет над остальным
       // (у зафиксированного замком объекта rotationHandle() = null)
       if (App.selectedMarker !== null) {
@@ -925,7 +945,7 @@ function bindEvents() {
       // короткий клик (без сдвига) откроет карточку, сдвиг — переместит объект.
       // Зафиксированные замком объекты пропускаем: клик «проходит насквозь»,
       // чтобы можно было рисовать фигуру внутри фигуры
-      const hit = App.markers.hitTest(e.clientX, e.clientY, true);
+      const hit = hitVisibleMarker(e.clientX, e.clientY, true);
       if (hit) {
         App.dragObj = { id: hit.id, lastGrid: null, moved: false, pre: History.snapshot() };
         hideMarkerPop();
@@ -1217,7 +1237,7 @@ function bindEvents() {
     // Двойной клик по объекту (в любом режиме) — переход к редактированию.
     // Зафиксированный замком объект при этом разблокируется.
     if (!App.cal.isReady) return;
-    const hit = App.markers.hitTest(e.clientX, e.clientY);
+    const hit = hitVisibleMarker(e.clientX, e.clientY);
     if (!hit) return;
     if (hit.locked) {
       History.push();
@@ -1242,7 +1262,7 @@ function bindEvents() {
     else if (App.drawingShape) { App.drawingShape = null; requestRender(); }
     else if (App.cal.isReady) {
       // ПКМ по объекту — контекстное меню рядом с курсором
-      const hit = App.markers.hitTest(e.clientX, e.clientY);
+      const hit = hitVisibleMarker(e.clientX, e.clientY);
       if (hit) showLockPop(hit, e.clientX, e.clientY);
       else hideMarkerPop();
     }
@@ -1358,7 +1378,7 @@ function rulerHit(sx, sy) {
  * Зафиксированные замком объекты ластик пропускает.
  */
 function eraseAt(sx, sy) {
-  const hit = App.markers.hitTest(sx, sy, true);
+  const hit = hitVisibleMarker(sx, sy, true);
   if (hit) {
     const name = hit.shape ? SHAPE_NAMES[hit.shape]
       : hit.type === 'custom' ? (App.markers.symbolByKey(hit.symbol)?.name || 'Знак')
@@ -1414,14 +1434,16 @@ function eraseInRect(b) {
     return App.vp.imageToScreen(px.x, px.y);
   };
   const ids = [];
-  for (const m of App.markers.markers)
-    if (!m.locked && inside(App.markers.screenPos(m))) ids.push(m.id);
-  for (const s of App.markers.shapes) {
-    if (s.locked) continue; // замок защищает и от ластика-рамки
-    const [p1, p2] = App.markers.shapeScreenPts(s);
-    const rx0 = Math.min(p1.x, p2.x), rx1 = Math.max(p1.x, p2.x);
-    const ry0 = Math.min(p1.y, p2.y), ry1 = Math.max(p1.y, p2.y);
-    if (rx0 <= x1 && rx1 >= x0 && ry0 <= y1 && ry1 >= y0) ids.push(s.id);
+  if (App.showObjects) {
+    for (const m of App.markers.markers)
+      if (!m.locked && inside(App.markers.screenPos(m))) ids.push(m.id);
+    for (const s of App.markers.shapes) {
+      if (s.locked) continue; // замок защищает и от ластика-рамки
+      const [p1, p2] = App.markers.shapeScreenPts(s);
+      const rx0 = Math.min(p1.x, p2.x), rx1 = Math.max(p1.x, p2.x);
+      const ry0 = Math.min(p1.y, p2.y), ry1 = Math.max(p1.y, p2.y);
+      if (rx0 <= x1 && rx1 >= x0 && ry0 <= y1 && ry1 >= y0) ids.push(s.id);
+    }
   }
   const savedIds = [];
   for (const m of App.ruler.saved)
@@ -1479,7 +1501,7 @@ function handleClick(e) {
     case 'marker': {
       if (!cal.isReady) { toast('Сетка не привязана'); return; }
       // зафиксированные замком объекты клик не открывает — рисуем «насквозь»
-      const hit = App.markers.hitTest(e.clientX, e.clientY, true);
+      const hit = hitVisibleMarker(e.clientX, e.clientY, true);
       if (hit) { showMarkerPop(hit); return; }
       if (App.shapeType) return;  // фигуры ставятся протяжкой, а не кликом
       if (!App.markerType) { hideMarkerPop(); return; } // ничего не выбрано — клик как в обзоре
@@ -1510,7 +1532,7 @@ function handleClick(e) {
 
     case 'pan': {
       // В обзоре клик по знаку открывает его карточку
-      const hit = App.markers.hitTest(e.clientX, e.clientY);
+      const hit = hitVisibleMarker(e.clientX, e.clientY);
       if (hit) showMarkerPop(hit);
       else hideMarkerPop();
       break;
@@ -2537,6 +2559,7 @@ function doSearch() {
  * Ручная калибровка не требуется — сетка привязана жёстко.
  */
 const BUILTIN_MAP_URL = 'img/map.png';
+const CITY_LABELS_URL = 'img/city_labels.png';
 const FIXED_GRID = {
   Y_FIRST: 0,  PX_FIRST: 53.5, STEP_X: 114.25, // px = PX_FIRST + (Y − Y_FIRST)·STEP_X
   X_FIRST: 44, PY_FIRST: 62,   STEP_Y: 114.06  // py = PY_FIRST + (X_FIRST − X)·STEP_Y
@@ -2568,9 +2591,22 @@ async function loadBuiltinMap() {
   applyFixedGrid();
 }
 
+/** Отдельный прозрачный слой с исходными жёлтыми названиями городов. */
+async function loadCityLabels() {
+  try {
+    const resp = await fetch(encodeURI(CITY_LABELS_URL));
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    App.cityLabelsBitmap = await createImageBitmap(await resp.blob());
+    requestRender();
+  } catch (err) {
+    // Подписи — необязательный слой: чистая карта остаётся работоспособной.
+    console.warn('Слой названий городов не загрузился:', err);
+  }
+}
+
 /**
  * Базовая подложка листа (app/data/base_overlay.json): рамка документа,
- * надписи шапки и жёлтые эллипсы с названиями. Рисуется постоянным слоем
+ * надписи шапки и исходные рабочие обозначения. Рисуется постоянным слоем
  * под обстановкой на страницах карты; загрузка JSON-обстановок её
  * не затирает. Файл отсутствует/битый — просто работаем без подложки.
  */
@@ -2650,16 +2686,26 @@ function init() {
   $('envMenu').querySelectorAll('button').forEach(b =>
     b.addEventListener('click', closeTbMenus));
 
-  // Меню «Подписи»: две круглые галочки — элементы и подпись карты
+  // Меню «Подписи»: четыре независимых переключателя видимости.
   const syncTextMenu = () => {
     App.showText = !$('chkHideElems').checked;
     App.showBaseText = !$('chkHideMap').checked;
+    App.showObjects = !$('chkHideObjects').checked;
+    App.showCityLabels = !$('chkHideCities').checked;
+    if (!App.showObjects) {
+      App.selectedMarker = null;
+      App.drawingShape = null;
+      hideMarkerPop();
+      hideLockPop();
+    }
     $('btnTextMenu').classList.toggle('dim',
-      $('chkHideElems').checked || $('chkHideMap').checked);
+      !!$('textMenu').querySelector('input:checked'));
     requestRender();
   };
   $('chkHideElems').addEventListener('change', syncTextMenu);
   $('chkHideMap').addEventListener('change', syncTextMenu);
+  $('chkHideObjects').addEventListener('change', syncTextMenu);
+  $('chkHideCities').addEventListener('change', syncTextMenu);
   $('btnSearch').addEventListener('click', doSearch);
   // Живые подсказки названий по мере ввода (включая «название + квадрат»)
   $('searchInput').addEventListener('input', () => {
@@ -2687,6 +2733,7 @@ function init() {
   renderPageTabs();
   applyUiScale(); // автомасштаб панелей под ширину окна
   loadBaseOverlay();
+  loadCityLabels();
 
   setMode('pan');
   updateStatus();
