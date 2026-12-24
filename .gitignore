@@ -3,6 +3,7 @@ node_modules/
 *_test.png
 shape_test_pop.png
 runtime/
+.worktrees/
 beresta_portable.zip
 
 # Индекс codegraph (локальная база графа кода)
