@@ -1691,9 +1691,25 @@ function syncMarkerColor(color) {
     btn.classList.toggle('active', btn.dataset.color === color));
 }
 
+function symbolVariantKey(symbolKey, color) {
+  if (typeof symbolKey !== 'string' || (color !== 'red' && color !== 'blue')) return null;
+  const baseKey = symbolKey.endsWith('_blue') ? symbolKey.slice(0, -5) : symbolKey;
+  if (!App.markers.symbolByKey(baseKey) || !App.markers.symbolByKey(baseKey + '_blue')) return null;
+  return color === 'blue' ? baseKey + '_blue' : baseKey;
+}
+
+function symbolVariantColor(symbolKey) {
+  if (symbolVariantKey(symbolKey, 'red') === null) return null;
+  return symbolKey.endsWith('_blue') ? 'blue' : 'red';
+}
+
 function showMarkerPop(m) {
   App.selectedMarker = m.id;
   if (m.shape && MARKER_COLORS[m.color]) syncMarkerColor(m.color);
+  else if (m.type === 'custom') {
+    const color = symbolVariantColor(m.symbol);
+    if (color) syncMarkerColor(color);
+  }
   App._histArmed.label = true; // следующая правка подписи/размера/угла — новая запись в истории
   App._histArmed.rot = true;
   $('markerPop').classList.remove('hidden');
@@ -1941,7 +1957,14 @@ function bindMarkerUI() {
       const color = btn.dataset.color;
       syncMarkerColor(color);
       const m = App.markers.byId(App.selectedMarker);
-      if (m && m.shape && m.color !== color) {
+      if (m && m.type === 'custom') {
+        const symbol = symbolVariantKey(m.symbol, color);
+        if (symbol && symbol !== m.symbol) {
+          History.push();
+          m.symbol = symbol;
+          requestRender();
+        }
+      } else if (m && m.shape && m.color !== color) {
         History.push();
         m.color = color;
         requestRender();

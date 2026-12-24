@@ -1,5 +1,5 @@
-// recolor_test.js — перекрашивание выделенных фигур через палитру.
-// Проверяет синхронизацию активного цвета, отмену и неизменность PNG-знаков.
+// recolor_test.js — перекрашивание выделенных фигур и парных PNG через палитру.
+// Проверяет синхронизацию активного цвета, отмену и неизменность знаков без пары.
 // Запуск при работающем сервере на порту 7100: node tools/tests/recolor_test.js
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -8,7 +8,7 @@ const path = require('path');
 
 const PORT = 9228;
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const URL_APP = 'http://127.0.0.1:7100/?recolor=test';
+const URL_APP = process.env.BERESTA_URL || 'http://127.0.0.1:7100/?recolor=test';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let failures = 0;
 
@@ -121,13 +121,61 @@ async function main() {
       "App.markers.byId(window.recolorId).color === 'green'"));
 
     await evalJs(`(() => {
-      const m = App.markers.add('custom', 'red', 35, 15);
+      const m = App.markers.add('custom', '', 35, 15);
+      m.symbol = 'b_knp_msbr';
+      m.size = 0.75;
+      m.rot = 0.4;
+      window.recolorId = m.id;
+      showMarkerPop(m);
+    })()`);
+    check('парный PNG: при выделении активен красный', await evalJs(
+      "document.querySelector('.mcolor[data-color=\"red\"]').classList.contains('active')"));
+    await evalJs("document.querySelector('.mcolor[data-color=\"blue\"]').click()");
+    const pngSwitched = await evalJs(
+      "App.markers.byId(window.recolorId).symbol === 'b_knp_msbr_blue'");
+    check('парный PNG: красный заменяется синим', pngSwitched);
+    check('парный PNG: геометрия не меняется', await evalJs(`JSON.stringify((() => {
+      const m = App.markers.byId(window.recolorId);
+      return { X: m.X, Y: m.Y, size: m.size, rot: m.rot };
+    })()) === '{"X":35,"Y":15,"size":0.75,"rot":0.4}'`));
+    if (pngSwitched) {
+      const pngHistoryBefore = await evalJs('History.undoStack.length');
+      await evalJs("document.querySelector('.mcolor[data-color=\"blue\"]').click()");
+      check('парный PNG: повторный синий не добавляет запись истории',
+        await evalJs('History.undoStack.length') === pngHistoryBefore);
+      await evalJs('History.undo()');
+      check('парный PNG: отмена возвращает красный', await evalJs(
+        "App.markers.byId(window.recolorId).symbol === 'b_knp_msbr'"));
+      await evalJs('History.redo()');
+      check('парный PNG: повтор возвращает синий', await evalJs(
+        "App.markers.byId(window.recolorId).symbol === 'b_knp_msbr_blue'"));
+      await evalJs('showMarkerPop(App.markers.byId(window.recolorId))');
+      check('парный PNG: после повторного синего палитра показывает синий', await evalJs(
+        "document.querySelector('.mcolor[data-color=\"blue\"]').classList.contains('active')"));
+      await evalJs("document.querySelector('.mcolor[data-color=\"red\"]').click()");
+      check('парный PNG: синий переключается обратно на красный', await evalJs(
+        "App.markers.byId(window.recolorId).symbol === 'b_knp_msbr'"));
+    }
+
+    await evalJs(`(() => {
+      const m = App.markers.add('custom', '', 36, 15);
+      m.symbol = 'b_znak_014_str5';
+      window.recolorId = m.id;
+      showMarkerPop(m);
+    })()`);
+    await evalJs("document.querySelector('.mcolor[data-color=\"blue\"]').click()");
+    check('чёрный PNG без пары не меняется', await evalJs(
+      "App.markers.byId(window.recolorId).symbol === 'b_znak_014_str5'"));
+
+    await evalJs(`(() => {
+      const m = App.markers.add('custom', 'red', 37, 15);
       m.symbol = 'test';
       window.recolorId = m.id;
       showMarkerPop(m);
     })()`);
     await evalJs("document.querySelector('.mcolor[data-color=\"blue\"]').click()");
-    check('PNG-знак не перекрашивается', await evalJs(
+    check('непарный пользовательский PNG не меняется', await evalJs(
+      "App.markers.byId(window.recolorId).symbol === 'test' && " +
       "App.markers.byId(window.recolorId).color === 'red'"));
 
     await evalJs('hideMarkerPop()');
