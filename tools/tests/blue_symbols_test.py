@@ -31,6 +31,16 @@ class BlueSymbolsTest(unittest.TestCase):
                 np.testing.assert_array_equal(actual, expected)
                 np.testing.assert_array_equal(actual[:, :, 3], original[:, :, 3])
 
+    def test_palette_order_is_black_red_blue(self):
+        manifest = MANIFEST.read_text(encoding="utf-8")
+        paths = re.findall(r"\bsrc:\s*'([^']+)'", manifest)
+        names = [Path(p).name for p in paths]
+        self.assertEqual(21, len(names))
+        self.assertEqual("znak_014_str5.png", names[0])
+        self.assertTrue(all(not name.endswith("_blue.png") for name in names[1:11]))
+        self.assertNotIn("znak_014_str5.png", names[1:])
+        self.assertTrue(all(name.endswith("_blue.png") for name in names[11:]))
+
 
 if __name__ == "__main__":
     unittest.main()
