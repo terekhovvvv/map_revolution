@@ -1685,8 +1685,15 @@ function placeMarkerPop(m) {
   el.style.top = (Math.max(8, Math.min(window.innerHeight - ph - 8, by0 - 6)) / us) + 'px';
 }
 
+function syncMarkerColor(color) {
+  App.markerColor = color;
+  $('markerColorsAll').querySelectorAll('.mcolor').forEach(btn =>
+    btn.classList.toggle('active', btn.dataset.color === color));
+}
+
 function showMarkerPop(m) {
   App.selectedMarker = m.id;
+  if (m.shape && MARKER_COLORS[m.color]) syncMarkerColor(m.color);
   App._histArmed.label = true; // следующая правка подписи/размера/угла — новая запись в истории
   App._histArmed.rot = true;
   $('markerPop').classList.remove('hidden');
@@ -1928,12 +1935,17 @@ function bindMarkerUI() {
     toast('Объект — на заднем плане');
   });
 
-  // Выбор цвета знака: основные 4 + раскрываемый ряд остальных цветов радуги
+  // Выбор цвета: перекрашивает выделенную фигуру или задаёт цвет новых объектов
   $('markerColorsAll').querySelectorAll('.mcolor[data-color]').forEach(btn =>
     btn.addEventListener('click', () => {
-      $('markerColorsAll').querySelectorAll('.mcolor').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      App.markerColor = btn.dataset.color;
+      const color = btn.dataset.color;
+      syncMarkerColor(color);
+      const m = App.markers.byId(App.selectedMarker);
+      if (m && m.shape && m.color !== color) {
+        History.push();
+        m.color = color;
+        requestRender();
+      }
     }));
   $('btnMoreColors').addEventListener('click', () => {
     const ex = $('markerColorsExtra');

@@ -1,0 +1,155 @@
+// recolor_test.js — перекрашивание выделенных фигур через палитру.
+// Проверяет синхронизацию активного цвета, отмену и неизменность PNG-знаков.
+// Запуск при работающем сервере на порту 7100: node tools/tests/recolor_test.js
+const { spawn } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const PORT = 9228;
+const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const URL_APP = 'http://127.0.0.1:7100/?recolor=test';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let failures = 0;
+
+function check(name, cond) {
+  console.log((cond ? '  ✓ ' : '  ✗ ПРОВАЛ ') + name);
+  if (!cond) failures++;
+}
+
+async function main() {
+  if (!fs.existsSync(CHROME)) throw new Error('Google Chrome не найден');
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-recolor-'));
+  const chrome = spawn(CHROME, [
+    '--headless=new', '--disable-gpu', '--window-size=1600,900',
+    `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
+    'about:blank'
+  ], { stdio: 'ignore' });
+  let ws;
+
+  try {
+    let targets = null;
+    for (let i = 0; i < 40; i++) {
+      await sleep(250);
+      try {
+        const response = await fetch(`http://127.0.0.1:${PORT}/json/list`);
+        targets = await response.json();
+        if (targets.length) break;
+      } catch { /* Chrome ещё запускается */ }
+    }
+    if (!targets || !targets.length) throw new Error('CDP не поднялся');
+    const page = targets.find(t => t.type === 'page');
+    ws = new WebSocket(page.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      ws.onopen = resolve;
+      ws.onerror = reject;
+    });
+
+    let id = 0;
+    const pending = new Map();
+    const events = [];
+    ws.onmessage = event => {
+      const message = JSON.parse(event.data);
+      if (message.id && pending.has(message.id)) {
+        pending.get(message.id)(message);
+        pending.delete(message.id);
+      } else if (message.method) events.push(message.method);
+    };
+    const send = (method, params = {}) => new Promise(resolve => {
+      const mid = ++id;
+      pending.set(mid, resolve);
+      ws.send(JSON.stringify({ id: mid, method, params }));
+    });
+    const evalJs = async expression => {
+      const response = await send('Runtime.evaluate', { expression, returnByValue: true });
+      if (response.result && response.result.exceptionDetails)
+        throw new Error(response.result.exceptionDetails.text);
+      return response.result && response.result.result
+        ? response.result.result.value : undefined;
+    };
+
+    await send('Page.enable');
+    await send('Page.navigate', { url: URL_APP });
+    for (let i = 0; i < 40 && !events.includes('Page.loadEventFired'); i++) await sleep(250);
+    await sleep(1800);
+    await evalJs("document.getElementById('btnStart').click()");
+    await sleep(100);
+    await evalJs("document.getElementById('btnHelpClose').click()");
+    await evalJs("document.getElementById('btnMarker').click()");
+
+    const shapes = ['ellipse', 'rect', 'triangle', 'line', 'arrow'];
+    for (let i = 0; i < shapes.length; i++) {
+      const shape = shapes[i];
+      await evalJs(`(() => {
+        const m = App.markers.addShape('${shape}', 'red', ${10 + i * 3}, 10,
+          ${12 + i * 3}, 12);
+        window.recolorId = m.id;
+        showMarkerPop(m);
+      })()`);
+      check(`${shape}: при выделении активен исходный красный`, await evalJs(
+        "document.querySelector('.mcolor[data-color=\"red\"]').classList.contains('active')"));
+      await evalJs("document.querySelector('.mcolor[data-color=\"blue\"]').click()");
+      check(`${shape}: палитра меняет цвет выделенной фигуры`, await evalJs(
+        "App.markers.byId(window.recolorId).color === 'blue'"));
+      check(`${shape}: в палитре активен синий`, await evalJs(
+        "document.querySelector('.mcolor[data-color=\"blue\"]').classList.contains('active')"));
+
+      const historyBefore = await evalJs('History.undoStack.length');
+      await evalJs("document.querySelector('.mcolor[data-color=\"blue\"]').click()");
+      check(`${shape}: повторный выбор цвета не добавляет запись истории`,
+        await evalJs('History.undoStack.length') === historyBefore);
+      await evalJs('History.undo()');
+      check(`${shape}: отмена возвращает красный`, await evalJs(
+        "App.markers.byId(window.recolorId).color === 'red'"));
+      await evalJs('History.redo()');
+      check(`${shape}: повтор возвращает синий`, await evalJs(
+        "App.markers.byId(window.recolorId).color === 'blue'"));
+    }
+
+    await evalJs(`(() => {
+      const m = App.markers.addPencil('green', [{ X: 30, Y: 10 }, { X: 32, Y: 12 }]);
+      window.recolorId = m.id;
+      showMarkerPop(m);
+    })()`);
+    check('pencil: при выделении активен исходный зелёный', await evalJs(
+      "document.querySelector('.mcolor[data-color=\"green\"]').classList.contains('active')"));
+    await evalJs("document.querySelector('.mcolor[data-color=\"purple\"]').click()");
+    check('pencil: палитра меняет цвет ломаной', await evalJs(
+      "App.markers.byId(window.recolorId).color === 'purple'"));
+    await evalJs('History.undo()');
+    check('pencil: отмена возвращает зелёный', await evalJs(
+      "App.markers.byId(window.recolorId).color === 'green'"));
+
+    await evalJs(`(() => {
+      const m = App.markers.add('custom', 'red', 35, 15);
+      m.symbol = 'test';
+      window.recolorId = m.id;
+      showMarkerPop(m);
+    })()`);
+    await evalJs("document.querySelector('.mcolor[data-color=\"blue\"]').click()");
+    check('PNG-знак не перекрашивается', await evalJs(
+      "App.markers.byId(window.recolorId).color === 'red'"));
+
+    await evalJs('hideMarkerPop()');
+    await evalJs("document.querySelector('.mcolor[data-color=\"orange\"]').click()");
+    check('без выделения палитра задаёт цвет новых объектов', await evalJs(
+      "App.markerColor === 'orange'"));
+
+    console.log(failures === 0 ? 'ИТОГ: OK' : `ИТОГ: провалов ${failures}`);
+    process.exitCode = failures === 0 ? 0 : 1;
+    ws.close();
+  } finally {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.close();
+    chrome.kill();
+    await sleep(500);
+    for (let i = 0; i < 5; i++) {
+      try { fs.rmSync(profile, { recursive: true, force: true }); break; }
+      catch { await sleep(300); }
+    }
+  }
+}
+
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
