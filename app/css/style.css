@@ -744,16 +744,21 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
   position: fixed; top: 0; left: 0; z-index: 5; pointer-events: none;
   color: var(--member-color); filter: drop-shadow(0 1px 2px #13180d);
 }
-.map-pointer::before {
+.map-pointer::before, .map-pointer::after {
   content: ''; display: block; width: 17px; height: 20px;
-  background: currentColor;
+  background: #171b11;
   clip-path: polygon(0 0, 100% 58%, 57% 62%, 75% 91%, 57% 100%, 38% 69%, 10% 96%);
+}
+.map-pointer::after {
+  position: absolute; inset: 0; background: currentColor;
+  transform: scale(.79); transform-origin: 40% 54%;
 }
 .map-pointer span {
   position: absolute; left: 15px; top: 16px; width: max-content;
   max-width: 175px; overflow-wrap: anywhere; padding: 3px 7px;
   border-radius: 3px 7px 7px; font-size: 11px; font-weight: 700;
-  color: #141810; background: var(--member-color);
+  color: #f6f2df; background: rgba(22, 26, 15, .9);
+  border-left: 3px solid var(--member-color);
 }
 .map-pointer.left span { left: auto; right: 20px; }
 .map-pointer.above span { top: auto; bottom: 24px; }

@@ -139,6 +139,12 @@ partial class BerestaLauncher {
                     @"^member=[a-f0-9]{16}:[A-Za-z0-9%._~!*'()-]{1,480}$")) {
                 member = target[1].Substring(7);
                 lock (room) {
+                    // Закрепляем за подключением первый свободный номер в сессии.
+                    var taken = new HashSet<int>(room.Members.Select(m =>
+                        int.Parse(m.Substring(m.LastIndexOf(':') + 1), CultureInfo.InvariantCulture)));
+                    int slot = 0;
+                    while (taken.Contains(slot)) slot++;
+                    member += ":" + slot.ToString(CultureInfo.InvariantCulture);
                     room.Members.Add(member);
                     room.PresenceVersion++;
                     Monitor.PulseAll(room);

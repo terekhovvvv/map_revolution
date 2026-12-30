@@ -41,7 +41,7 @@ function pointers(room) {
 }
 
 function presence(room) {
-  const members = [...room.clients].map(c => c.member).filter(Boolean);
+  const members = [...room.clients].filter(c => c.member).map(c => c.member + ':' + c.slot);
   broadcast(room, 'members', JSON.stringify(members));
   const active = new Set(members.map(m => m.slice(0, 16)));
   for (const id of room.pointers.keys()) if (!active.has(id)) room.pointers.delete(id);
@@ -80,6 +80,12 @@ module.exports = function shared(req, res, route) {
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     const member = req.url.split('?member=')[1];
     if (/^[a-f0-9]{16}:[A-Za-z0-9%._~!*'()-]{1,480}$/.test(member)) res.member = member;
+    if (res.member) {
+      // Свободный номер в этой сессии, одинаковый для всех наблюдателей.
+      const taken = new Set([...clients].map(c => c.slot));
+      res.slot = 0;
+      while (taken.has(res.slot)) res.slot++;
+    }
     clients.add(res);
     res.on('close', () => {
       clients.delete(res);

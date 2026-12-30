@@ -1,6 +1,7 @@
 // Проверка двух участников через Chrome DevTools Protocol (Node 22+).
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { once } = require('node:events');
@@ -140,6 +141,33 @@ async function main() {
     await until(async () => await solo("document.querySelectorAll('.map-pointer').length === 2") &&
       await guest("document.querySelectorAll('.map-pointer').length === 2"), 'Две одновременные указки');
     await solo.capture('members');
+    const colors = page => page("[...$('roomMembers').children].map(row => row.style.getPropertyValue('--member-color'))");
+    const initial = await colors(solo);
+    const extra = [];
+    async function join(index) {
+      const id = String(index).padStart(16, '0');
+      const req = http.get(`http://127.0.0.1:7159/api/map/${code}?member=${id}:Guest${index}`, { agent: false });
+      const [response] = await once(req, 'response');
+      if (response.statusCode !== 200) throw Error('Ошибка подключения участника');
+      response.resume();
+      extra.push(response);
+    }
+    async function checkPalette(size) {
+      const a = await colors(solo), b = await colors(guest);
+      return a.length === size && a.join() === b.join() && new Set(a).size === 8 &&
+        a[0] === initial[0] && a[1] === initial[1];
+    }
+    try {
+      for (let i = 3; i <= 8; i++) await join(i);
+      await until(() => checkPalette(8), 'Восемь разных цветов у обоих наблюдателей');
+      await join(9);
+      await until(() => checkPalette(9), 'Повтор только с девятого участника');
+      extra.shift().destroy();
+      await until(() => checkPalette(8), 'Освободившийся цвет снова используется');
+    } finally {
+      for (const response of extra) response.destroy();
+    }
+    await until(async () => (await colors(solo)).length === 2, 'Отключение тестовых участников');
     await guest("App.canvas.dispatchEvent(new MouseEvent('mouseleave'))");
     await solo("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
     await until(async () => await solo("!document.querySelector('.map-pointer')") &&

@@ -142,24 +142,41 @@ async function copyInvitation() {
   }
 }
 
-function memberColor(id) {
-  return 'hsl(' + (parseInt(id.slice(0, 8), 16) % 360) + ' 75% 70%)';
+const MEMBER_PALETTE = [
+  '#C9A84C', '#8C9A5B', '#B86F52', '#6587A0',
+  '#C4A882', '#A45D63', '#528576', '#897B99'
+];
+
+function sessionMembers(entries) {
+  const members = new Map();
+  for (const entry of entries) {
+    const [id, encoded, slot] = entry.split(':');
+    try {
+      members.set(id, { name: decodeURIComponent(encoded), slot: Number(slot ?? members.size) });
+    } catch { /* пропускаем повреждённую запись */ }
+  }
+  // Номера с пропусками возможны после выхода участника. Сначала сохраняем
+  // цвета младших номеров, затем занимаем свободные цвета перед повтором.
+  const usage = MEMBER_PALETTE.map(() => 0);
+  for (const member of [...members.values()].sort((a, b) => a.slot - b.slot)) {
+    const preferred = member.slot % usage.length;
+    const min = Math.min(...usage);
+    const index = usage[preferred] === min ? preferred : usage.indexOf(min);
+    member.color = MEMBER_PALETTE[index];
+    usage[index]++;
+  }
+  return members;
 }
 
 function renderMembers(entries, self) {
   const list = $('roomMembers');
-  const members = new Map();
-  for (const entry of entries) {
-    const [id, encoded] = entry.split(':');
-    try { members.set(id, decodeURIComponent(encoded)); }
-    catch { /* пропускаем повреждённую запись */ }
-  }
+  const members = sessionMembers(entries);
   $('roomTotal').textContent = members.size + ' в сети';
   list.replaceChildren();
-  for (const [id, name] of members) {
+  for (const [id, { name, color }] of members) {
     const row = document.createElement('li');
     row.textContent = name;
-    row.style.setProperty('--member-color', memberColor(id));
+    row.style.setProperty('--member-color', color);
     if (id === self) {
       const badge = document.createElement('strong');
       badge.textContent = 'Вы';
@@ -174,13 +191,14 @@ function renderMembers(entries, self) {
 // DOM-слой не попадает в экспорт PNG и не перехватывает мышь.
 function setupPointers(self, endpoint, connected) {
   const cursors = new Map();
-  let names = new Map(), remote = [], local = null;
+  let members = new Map(), remote = [], local = null;
   let sent = '', busy = false;
 
   function draw() {
     const visible = new Set();
     function place([id, x, y]) {
-      if (!names.has(id)) return;
+      const member = members.get(id);
+      if (!member) return;
       const p = App.vp.imageToScreen(x, y);
       if (p.x < 0 || p.y < 0 || p.x > App.vp.w || p.y > App.vp.h) return;
       visible.add(id);
@@ -188,13 +206,14 @@ function setupPointers(self, endpoint, connected) {
       if (!cursor) {
         cursor = document.createElement('div');
         cursor.className = 'map-pointer';
-        cursor.style.setProperty('--member-color', memberColor(id));
         cursor.append(document.createElement('span'));
         document.body.append(cursor);
         cursors.set(id, cursor);
       }
+      if (cursor.style.getPropertyValue('--member-color') !== member.color)
+        cursor.style.setProperty('--member-color', member.color);
       const label = cursor.firstChild;
-      if (label.textContent !== names.get(id)) label.textContent = names.get(id);
+      if (label.textContent !== member.name) label.textContent = member.name;
       cursor.style.transform = 'translate(' + p.x + 'px,' + p.y + 'px)';
       cursor.classList.toggle('left', p.x > App.vp.w - 200);
       cursor.classList.toggle('above', p.y > App.vp.h - 58);
@@ -244,7 +263,7 @@ function setupPointers(self, endpoint, connected) {
   document.addEventListener('visibilitychange', () => { App.updatePointers(); send(); });
   $('btnPointer').onclick = () => setMode(App.mode === 'pointer' ? 'pan' : 'pointer');
   return {
-    members(list) { names = list; App.updatePointers(); },
+    members(list) { members = list; App.updatePointers(); },
     positions(points) { remote = points; draw(); },
     reset() { sent = ''; remote = []; local = null; draw(); }
   };
