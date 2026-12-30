@@ -22,7 +22,8 @@ class Viewport {
     this.scale = 1;      // экранных пикселей на 1 пиксель изображения
     this.tx = 0;         // сдвиг по X (экранные px)
     this.ty = 0;         // сдвиг по Y (экранные px)
-    this.minScale = 0.005;
+    this.minScale = 0.005; // до загрузки изображения
+    this.sheet = null;
     this.maxScale = 400;
     this.dpr = window.devicePixelRatio || 1;
     this.w = 0;          // CSS-ширина канвы
@@ -32,11 +33,17 @@ class Viewport {
 
   /** Подгонка канвы под размер окна с учётом devicePixelRatio (чёткость на Retina). */
   resize() {
+    const atMinimum = this.scale === this.minScale;
+    const center = this.screenToImage(this.w / 2, this.h / 2);
     this.dpr = window.devicePixelRatio || 1;
     this.w = this.canvas.clientWidth;
     this.h = this.canvas.clientHeight;
     this.canvas.width = Math.max(1, Math.round(this.w * this.dpr));
     this.canvas.height = Math.max(1, Math.round(this.h * this.dpr));
+    if (!this.sheet) return;
+    this.minScale = this._fitScale();
+    if (atMinimum || this.scale <= this.minScale) this._showSheet();
+    else this.centerOnImage(center.x, center.y);
   }
 
   _clampScale(s) {
@@ -45,19 +52,28 @@ class Viewport {
 
   /** Вписать всё изображение (iw × ih) в окно с отступом pad. */
   fit(iw, ih, pad = 60) {
-    const s = Math.min((this.w - 2 * pad) / iw, (this.h - 2 * pad) / ih);
-    this.scale = this._clampScale(s);
-    // Центрируем изображение в окне
-    this.tx = (this.w - iw * this.scale) / 2;
-    this.ty = (this.h - ih * this.scale) / 2;
+    this.sheet = { iw, ih, pad };
+    this.minScale = this._fitScale();
+    this._showSheet();
+  }
+
+  _fitScale() {
+    const { iw, ih, pad } = this.sheet;
+    // В маленьком окне оставляем место для самого листа.
+    const margin = Math.min(pad, this.w / 4, this.h / 4);
+    return Math.min(this.maxScale, Math.max(1, this.w - 2 * margin) / iw,
+      Math.max(1, this.h - 2 * margin) / ih);
+  }
+
+  _showSheet() {
+    const { iw, ih } = this.sheet;
+    this.centerOnImage(iw / 2, ih / 2, this.minScale);
   }
 
   /** Масштаб 100% с сохранением текущего центра вида. */
   zoom100() {
     const c = this.screenToImage(this.w / 2, this.h / 2);
-    this.scale = 1;
-    this.tx = this.w / 2 - c.x;
-    this.ty = this.h / 2 - c.y;
+    this.centerOnImage(c.x, c.y, 1);
   }
 
   /** Экран → пиксели изображения. */
@@ -76,6 +92,9 @@ class Viewport {
    */
   zoomAt(sx, sy, factor) {
     const newScale = this._clampScale(this.scale * factor);
+    if (newScale === this.scale) return;
+    // На последнем шаге возвращаем лист целиком, даже если курсор был у края.
+    if (this.sheet && newScale === this.minScale) return this._showSheet();
     const f = newScale / this.scale;          // реальный коэффициент после clamp
     this.tx = sx - (sx - this.tx) * f;
     this.ty = sy - (sy - this.ty) * f;
