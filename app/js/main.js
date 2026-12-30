@@ -1853,7 +1853,7 @@ function hideMarkerPop() {
 const UI_BASE_W = 1820; // ширина окна, на которой всё влезает при масштабе 1
 const UI_ZOOMED = ['toolbar', 'searchPanel', 'searchResults', 'markerPanel',
   'statusbar', 'pageTabs', 'pageAddMenu', 'markerPop', 'lockPop',
-  'envMenu', 'textMenu', 'toast', 'tourOverlay', 'helpModal', 'mainMenu'];
+  'envMenu', 'textMenu', 'toast', 'tourOverlay', 'helpModal'];
 
 function applyUiScale() {
   const s = Math.min(1, window.innerWidth / UI_BASE_W);
@@ -1912,15 +1912,18 @@ function bindMenuUI() {
     const saved = localStorage.getItem('beresta_student');
     if (saved) $('studentName').value = saved;
   } catch { /* приватный режим */ }
-  // «Приступить к работе» → фамилия в шапку листа → инструкция → «Продолжить»
+  // Старт → фамилия в шапку листа → инструкция → «Продолжить»
   $('btnStart').addEventListener('click', () => {
     applyStudentName();
     $('mainMenu').classList.add('hidden');
     $('helpModal').classList.remove('hidden');
   });
-  // Enter в поле фамилии = «Приступить к работе»
+  // Enter в поле фамилии запускает выбранный режим
   $('studentName').addEventListener('keydown', e => {
-    if (e.key === 'Enter') $('btnStart').click();
+    if (e.key === 'Enter') {
+      if (!$('roomForm').classList.contains('hidden')) $('roomCode').focus();
+      else $('btnStart').click();
+    }
   });
   $('btnHelpClose').addEventListener('click', () => $('helpModal').classList.add('hidden'));
   // Кнопка «❓ Справка» в тулбаре открывает ту же инструкцию
@@ -2768,4 +2771,4 @@ function init() {
 }
 
 init();
-if (App.markers.shared) connectSharedMap();
+bindNetworkMenu();

@@ -39,7 +39,98 @@ function sharedPatch(before, after) {
   };
 }
 
-function connectSharedMap() {
+function bindNetworkMenu() {
+  const format = /^[0-9]{6}$/;
+  if (App.markers.shared) {
+    const code = new URLSearchParams(location.search).get('room');
+    if (code !== null && !format.test(code)) {
+      location.replace('/');
+      return;
+    }
+    connectSharedMap(code);
+    return;
+  }
+  const message = $('netMessage');
+  const form = $('roomForm');
+  const input = $('roomCode');
+  function showForm(join) {
+    $('netActions').classList.toggle('hidden', join);
+    form.classList.toggle('hidden', !join);
+    message.textContent = join ? 'Введите шесть цифр с экрана организатора.' : '';
+    if (join) input.focus();
+    else $('joinRoom').focus();
+  }
+  $('joinRoom').onclick = () => showForm(true);
+  $('cancelJoin').onclick = () => showForm(false);
+  $('createRoom').onclick = () => enter();
+  form.onsubmit = e => {
+    e.preventDefault();
+    if (!format.test(input.value)) {
+      message.textContent = 'Код должен содержать шесть цифр.';
+      return;
+    }
+    enter(input.value);
+  };
+  async function enter(code) {
+    const buttons = document.querySelectorAll('#networkMenu button, #btnStart');
+    if ($('btnStart').disabled) return;
+    buttons.forEach(b => b.disabled = true);
+    message.textContent = code ? 'Ищем сессию…' : 'Создаём сессию…';
+    try {
+      const res = await fetch(code ? '/api/rooms/' + code : '/api/rooms', {
+        ...(code ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' } }),
+        signal: AbortSignal.timeout(6000)
+      });
+      if (code && res.status === 404) {
+        message.textContent = 'Сессия не найдена. Проверьте код и адрес сервера.';
+        input.select();
+        return;
+      }
+      if (res.status === 503) {
+        message.textContent = 'Достигнут лимит сессий на сервере.';
+        return;
+      }
+      if (!res.ok) throw Error();
+      if (!code) code = (await res.json()).code;
+      if (!format.test(code)) throw Error();
+      window.history.replaceState(null, '', '/shared?room=' + code);
+      App.markers.shared = true;
+      renderPageTabs();
+      connectSharedMap(code);
+    } catch {
+      message.textContent = 'Сеть недоступна. Откройте адрес сервера БЕРЕСТЫ на Node.js. В beresta.exe доступна одиночная работа.';
+    } finally {
+      if (!App.markers.shared) buttons.forEach(b => b.disabled = false);
+    }
+  }
+}
+
+function showInvitation(code) {
+  $('networkMenu').classList.add('hidden');
+  $('invite').classList.remove('hidden');
+  $('inviteTitle').textContent = code ? 'Код сессии · ' + code : 'Общая карта без кода';
+  const link = $('roomLink');
+  link.value = location.href;
+  link.onclick = () => link.select();
+  const local = ['localhost', '127.0.0.1', '0.0.0.0', '[::1]'].includes(location.hostname);
+  $('inviteHint').textContent = local
+    ? 'Это локальный адрес. Для других компьютеров запустите сервер с --host и откройте его по сетевому IP.'
+    : 'Передайте участникам ссылку или код для входа на этом сервере.';
+  $('copyLink').onclick = async () => {
+    link.select();
+    try {
+      if (navigator.clipboard) await navigator.clipboard.writeText(link.value);
+      else if (!document.execCommand('copy')) throw Error();
+      $('copyLink').textContent = 'Скопировано';
+    } catch {
+      $('copyLink').textContent = 'Нажмите Ctrl+C';
+    }
+  };
+}
+
+function connectSharedMap(code) {
+  showInvitation(code);
+  const endpoint = code ? '/api/map/' + code : '/api/map';
   const store = App.markers;
   for (const id of ['btnImportMarkers', 'btnAddSymbolsDir', 'btnTour']) {
     $(id).disabled = true;
@@ -55,7 +146,7 @@ function connectSharedMap() {
   start.before(menuStatus);
   let count = 0, base, incoming, sending = false, stopped = false;
   let baseline = '';
-  const stream = new EventSource('/api/map');
+  const stream = new EventSource(endpoint);
   function report(message) {
     status.textContent = menuStatus.textContent = message;
   }
@@ -66,10 +157,14 @@ function connectSharedMap() {
     toast(message, 8000);
   }
   function online() {
-    report('● Общая карта · ' + count + ' в сети');
+    report('● ' + (code || 'Общая карта') + ' · ' + count + ' в сети');
   }
   report('Подключение к общей карте…');
-  stream.onerror = () => report('Нет связи · повторное подключение…');
+  stream.onerror = () => {
+    if (stream.readyState === EventSource.CLOSED)
+      stop('Сессия недоступна. Проверьте ссылку или создайте новую сессию.');
+    else report('Нет связи · повторное подключение…');
+  };
   stream.addEventListener('presence', e => {
     count = Number(e.data);
     if (base && !sending && !stopped) online();
@@ -129,7 +224,7 @@ function connectSharedMap() {
     sending = true;
     report('Общая карта · отправка…');
     try {
-      const res = await fetch('/api/map', {
+      const res = await fetch(endpoint, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body, signal: AbortSignal.timeout(8000)
       });

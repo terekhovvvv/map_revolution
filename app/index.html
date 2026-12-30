@@ -188,7 +188,30 @@
       <input type="text" id="studentName" placeholder="И. Иванов"
              maxlength="40" autocomplete="off">
     </label>
-    <button id="btnStart" class="primary">Приступить к работе</button>
+    <button id="btnStart" class="primary">Одиночная работа</button>
+    <div id="networkMenu">
+      <div class="net-heading">Локальная сеть</div>
+      <div id="netActions">
+        <button id="createRoom">Создать сессию</button>
+        <button id="joinRoom">Подключиться</button>
+      </div>
+      <form id="roomForm" class="hidden">
+        <input id="roomCode" type="text" inputmode="numeric" autocomplete="off"
+               aria-label="Шестизначный код сессии" placeholder="Код сессии" maxlength="6">
+        <button class="primary" type="submit">Войти</button>
+        <button type="button" id="cancelJoin">Назад</button>
+      </form>
+      <div id="netMessage" role="status"></div>
+    </div>
+    <div id="invite" class="hidden">
+      <div id="inviteTitle"></div>
+      <div id="inviteLink">
+        <input id="roomLink" type="text" readonly aria-label="Ссылка на карту">
+        <button id="copyLink">Копировать</button>
+      </div>
+      <div id="inviteHint" role="status"></div>
+      <a href="/">Вернуться в меню</a>
+    </div>
   </div>
 </div>
 

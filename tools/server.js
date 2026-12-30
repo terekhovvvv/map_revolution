@@ -42,7 +42,7 @@ const server = http.createServer((req, res) => {
   let urlPath;
   try { urlPath = decodeURIComponent(req.url.split('?')[0]); }
   catch { return res.writeHead(400).end(); }
-  if (urlPath === '/api/map') return shared(req, res);
+  if (urlPath.startsWith('/api/')) return shared(req, res, urlPath);
   if (urlPath === '/shared') urlPath = '/index.html';
   if (urlPath === '/') urlPath = '/index.html';
   const filePath = path.normalize(path.join(ROOT, urlPath));

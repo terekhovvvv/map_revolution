@@ -678,3 +678,40 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
    main.js) — тулбар и поиск ВСЕГДА помещаются в одну строку,
    ручной масштаб браузера не нужен. Канвас карты не масштабируется.
    ═══════════════════════════════════════════════════════════════ */
+
+/* Сетевое меню */
+#mainMenu { overflow: auto; padding: 16px; align-items: flex-start; }
+#mainMenu .menu-card {
+  margin: auto;
+  width: min(540px, 100%);
+  padding: clamp(18px, 4vh, 42px) clamp(14px, 4vw, 46px);
+  gap: clamp(10px, 1.8vh, 18px);
+  text-align: center;
+}
+#mainMenu #menuEmblem { width: clamp(76px, 18vh, 160px); }
+#mainMenu .menu-title { font-size: clamp(26px, 6vw, 42px); }
+#mainMenu .menu-sub { font-size: clamp(12px, 2vw, 15px); margin-bottom: 6px; }
+#networkMenu, #invite {
+  width: 100%; border-top: 1px solid rgba(212,175,55,.32);
+  padding-top: 14px; display: grid; gap: 12px;
+}
+.net-heading, #inviteTitle, #invite a { color: var(--gold-soft); }
+.net-heading { font: 13px var(--font-head); letter-spacing: .14em; text-transform: uppercase; }
+#netActions, #roomForm, #inviteLink { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+#netActions button { flex: 1; padding: 12px; }
+#roomCode { width: 145px; text-align: center; font-variant-numeric: tabular-nums; }
+#roomLink { min-width: 140px; flex: 1; }
+#netMessage, #inviteHint { font-size: 14px; line-height: 1.4; color: var(--muted); }
+#netMessage:empty { display: none; }
+#inviteTitle { font-size: 19px; font-weight: 600; letter-spacing: .06em; }
+#invite a { font-size: 14px; }
+
+@media (max-height: 640px) {
+  #mainMenu .menu-card { gap: 8px; padding-block: 14px; }
+  #mainMenu #menuEmblem { width: 58px; }
+  #mainMenu .menu-title { font-size: 30px; }
+  #mainMenu .menu-sub { font-size: 12px; margin: 0; }
+  #mainMenu .menu-name { margin: 0; }
+  #mainMenu #btnStart { padding-block: 10px; }
+  #networkMenu, #invite { padding-top: 8px; gap: 8px; }
+}

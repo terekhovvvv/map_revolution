@@ -51,6 +51,12 @@ async function main() {
       }
       await until(() => run("!!document.querySelector('#btnStart') && typeof App !== 'undefined' && !!App.markers && !$('btnStart').disabled"), url);
       await command('Network.enable', {});
+      run.close = () => ws.send(JSON.stringify({ id: ++id, method: 'Page.close' }));
+      run.capture = async name => {
+        if (!process.env.SCREEN_DIR) return;
+        const { data } = await command('Page.captureScreenshot', { format: 'png' });
+        fs.writeFileSync(path.join(process.env.SCREEN_DIR, name + '.png'), Buffer.from(data, 'base64'));
+      };
       run.offline = offline => command('Network.emulateNetworkConditions', {
         offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1
       });
@@ -89,8 +95,35 @@ async function main() {
     await c.offline(false);
     await until(async () => await a("App.markers.markers[0]?.label === 'После обрыва'") &&
       await c("App.markers.shapes[0].label === 'Линия'"), 'Восстановление связи');
+    for (const page of [a, b, c]) page.close();
     const solo = await tab('/');
     await until(() => solo("!App.markers.markers.length && !!document.querySelector('.ptab-add')"), 'Изоляция одиночной карты');
+    await sleep(350);
+    await solo.capture('menu');
+    const create = async page => {
+      await page("$('createRoom').click()");
+      await until(() => page("App.markers.shared && !$('btnStart').disabled && !document.querySelector('.ptab-add')"), 'Создание сессии');
+      return page("new URL(location.href).searchParams.get('room')");
+    };
+    const code = await create(solo);
+    await solo.capture('invite');
+    const guest = await tab('/');
+    await guest("$('joinRoom').click(); $('roomCode').value = '000000'; $('roomForm').requestSubmit()");
+    await until(() => guest("$('netMessage').textContent.includes('не найдена') && !$('btnStart').disabled"), 'Неизвестный код');
+    await guest("$('roomCode').value = '" + code + "'; $('roomForm').requestSubmit()");
+    await until(() => guest("App.markers.shared && !$('btnStart').disabled"), 'Вход по коду');
+    await guest("$('btnStart').click(); $('btnHelpClose').click(); App.markers.add('text','red',1,2,'Группа')");
+    await until(() => solo("App.markers.markers[0]?.label === 'Группа'"), 'Правки участника');
+    const viaLink = await tab('/shared?room=' + code);
+    await until(() => viaLink("App.markers.markers[0]?.label === 'Группа'"), 'Вход по ссылке');
+    const other = await tab('/');
+    if (await create(other) === code) throw Error('Код повторился');
+    await other("App.markers.add('text','red',1,2,'Отдельно')");
+    await sleep(500);
+    if (!await solo("App.markers.markers.length === 1 && App.markers.markers[0].label === 'Группа'") ||
+        !await other("App.markers.markers.length === 1 && App.markers.markers[0].label === 'Отдельно'"))
+      throw Error('Нарушена изоляция сессий');
+    console.log('✓ Изоляция сессий');
   } finally {
     server.kill();
     browser.kill();

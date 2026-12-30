@@ -1,9 +1,17 @@
-// Одна общая карта на процесс. Версия запрещает запись поверх чужих правок.
-const { randomUUID } = require('crypto');
-const session = randomUUID();
-const clients = new Set();
-let revision = 0;
-let snapshot = JSON.stringify({ session, revision, markers: [], shapes: [] });
+// У каждой сессии своя версия карты и свой набор подключений.
+const { randomUUID, randomInt } = require('crypto');
+const rooms = new Map();
+
+function newRoom(code) {
+  const session = randomUUID();
+  const room = {
+    session, clients: new Set(), revision: 0, lastActive: Date.now(),
+    snapshot: JSON.stringify({ session, revision: 0, markers: [], shapes: [] })
+  };
+  rooms.set(code, room);
+}
+
+newRoom(''); // Совместимость с прямым адресом /shared.
 
 function valid({ markers, shapes }) {
   if (!Array.isArray(markers) || !Array.isArray(shapes)) return false;
@@ -21,31 +29,50 @@ function valid({ markers, shapes }) {
         : [s.X1, s.X2, s.Y1, s.Y2].every(Number.isFinite)));
 }
 
-function broadcast(event, data) {
+function broadcast({ clients }, event, data) {
   for (const client of clients) {
     if (client.writableLength > 4194304) client.destroy();
     else client.write('event: ' + event + '\ndata: ' + data + '\n\n');
   }
 }
 
-setInterval(() => broadcast('presence', clients.size), 15000).unref();
+setInterval(() => {
+  for (const [code, room] of rooms) {
+    if (room.clients.size) broadcast(room, 'presence', room.clients.size);
+    else if (code && Date.now() - room.lastActive > 12 * 3600000) rooms.delete(code);
+  }
+}, 15000).unref();
 
-module.exports = function shared(req, res) {
+module.exports = function shared(req, res, route) {
   res.setHeader('Cache-Control', 'no-store');
+  if (req.method !== 'GET' && (req.method !== 'POST' ||
+      req.headers['content-type'] !== 'application/json' ||
+      req.headers.origin !== 'http://' + req.headers.host)) {
+    return res.writeHead(403).end();
+  }
+  if (route === '/api/rooms') {
+    if (req.method !== 'POST') return res.writeHead(405).end();
+    if (rooms.size > 100) return res.writeHead(503).end();
+    let code;
+    do { code = String(randomInt(100000, 1000000)); } while (rooms.has(code));
+    newRoom(code);
+    return res.writeHead(201, { 'Content-Type': 'application/json' }).end(JSON.stringify({ code }));
+  }
+  const match = route.match(/^\/api\/(map|rooms)(?:\/(\d{6}))?$/);
+  const room = match && rooms.get(match[2] || '');
+  if (!room) return res.writeHead(404).end();
+  if (match[1] === 'rooms') return res.writeHead(204).end();
+  const { clients, session } = room;
   if (req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     clients.add(res);
     res.on('close', () => {
       clients.delete(res);
-      broadcast('presence', clients.size);
+      room.lastActive = Date.now();
+      broadcast(room, 'presence', clients.size);
     });
-    res.write('event: map\ndata: ' + snapshot + '\n\n');
-    broadcast('presence', clients.size);
-    return;
-  }
-  if (req.method !== 'POST' || req.headers['content-type'] !== 'application/json' ||
-      req.headers.origin !== 'http://' + req.headers.host) {
-    res.writeHead(403).end();
+    res.write('event: map\ndata: ' + room.snapshot + '\n\n');
+    broadcast(room, 'presence', clients.size);
     return;
   }
   let size = 0;
@@ -61,11 +88,12 @@ module.exports = function shared(req, res) {
     catch { return res.writeHead(400).end(); }
     if (!data || !valid(data)) return res.writeHead(400).end();
     res.setHeader('Content-Type', 'application/json');
-    if (data.session !== session || data.revision !== revision)
-      return res.writeHead(409).end(snapshot);
+    if (data.session !== session || data.revision !== room.revision)
+      return res.writeHead(409).end(room.snapshot);
     const { markers, shapes } = data;
-    snapshot = JSON.stringify({ session, revision: ++revision, markers, shapes });
+    const revision = ++room.revision;
+    room.snapshot = JSON.stringify({ session, revision, markers, shapes });
     res.end(JSON.stringify({ revision }));
-    broadcast('map', snapshot);
+    broadcast(room, 'map', room.snapshot);
   });
 };
