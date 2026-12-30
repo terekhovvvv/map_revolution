@@ -58,7 +58,8 @@ partial class BerestaLauncher {
 
     sealed class Room {
         public readonly string Id = Guid.NewGuid().ToString("N");
-        public int Revision, Count, PresenceVersion;
+        public int Revision, Count, PresenceVersion, PointerVersion;
+        public readonly Dictionary<string, string> Pointers = new Dictionary<string, string>();
         public readonly List<string> Members = new List<string>();
         public DateTime LastActive = DateTime.UtcNow;
         public string Snapshot;
@@ -157,8 +158,27 @@ partial class BerestaLauncher {
                 if (n == 0) return;
                 offset += n;
             }
-            UpdateMap(ns, room, data);
+            if (data[0] == '[' && size < 64) UpdatePointer(ns, room, Encoding.ASCII.GetString(data));
+            else UpdateMap(ns, room, data);
         }
+    }
+
+    // Короткое сообщение [id,x,y] или [id] передаётся отдельно от снимков карты.
+    static void UpdatePointer(NetworkStream ns, Room room, string data) {
+        var match = System.Text.RegularExpressions.Regex.Match(data,
+            @"\A\[""([a-f0-9]{16})""(,(?:0|[1-9][0-9]{0,5}),(?:0|[1-9][0-9]{0,5}))?\]\z");
+        if (!match.Success) { WriteError(ns, 400, "Bad Request"); return; }
+        string id = match.Groups[1].Value;
+        lock (room) {
+            if (!room.Members.Any(m => m.StartsWith(id + ":", StringComparison.Ordinal))) {
+                WriteError(ns, 403, "Forbidden"); return;
+            }
+            if (match.Groups[2].Success) room.Pointers[id] = data;
+            else room.Pointers.Remove(id);
+            room.PointerVersion++;
+            Monitor.PulseAll(room);
+        }
+        Json(ns, "204 No Content", "");
     }
 
     // Каждый поток SSE сам отправляет последнюю версию. Медленный клиент
@@ -167,33 +187,46 @@ partial class BerestaLauncher {
         try {
             Send(ns, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n" +
                      "Cache-Control: no-store\r\nConnection: close\r\n\r\n");
-            int revision = -1, version = -1;
+            int revision = -1, version = -1, pointerVersion = -1;
             var heartbeat = DateTime.UtcNow;
             for (;;) {
                 if (client.Client.Poll(0, SelectMode.SelectRead)) break;
-                string snapshot;
+                string snapshot, pointers;
                 string[] members;
                 lock (room) {
-                    if (revision == room.Revision && version == room.PresenceVersion && DateTime.UtcNow < heartbeat) {
+                    if (revision == room.Revision && version == room.PresenceVersion &&
+                        pointerVersion == room.PointerVersion && DateTime.UtcNow < heartbeat) {
                         Monitor.Wait(room, 1000);
                         continue;
                     }
                     snapshot = revision == room.Revision ? null : room.Snapshot;
                     revision = room.Revision;
+                    members = version != room.PresenceVersion || DateTime.UtcNow >= heartbeat
+                        ? room.Members.ToArray() : null;
                     version = room.PresenceVersion;
-                    members = room.Members.ToArray();
+                    pointers = pointerVersion == room.PointerVersion ? null :
+                        "[" + string.Join(",", room.Pointers.Values) + "]";
+                    pointerVersion = room.PointerVersion;
                 }
                 if (snapshot != null) Send(ns, "event: map\ndata: " + snapshot + "\n\n");
-                // В списке только проверенные URL-кодированные строки без кавычек.
-                string list = string.Join(",", members.Select(m => (char)34 + m + (char)34));
-                Send(ns, "event: members\ndata: [" + list + "]\n\n");
-                Send(ns, "event: presence\ndata: " + members.Length + "\n\n");
-                heartbeat = DateTime.UtcNow.AddSeconds(15);
+                if (members != null) {
+                    // В списке только проверенные URL-кодированные строки без кавычек.
+                    string list = string.Join(",", members.Select(m => (char)34 + m + (char)34));
+                    Send(ns, "event: members\ndata: [" + list + "]\n\n");
+                    Send(ns, "event: presence\ndata: " + members.Length + "\n\n");
+                    heartbeat = DateTime.UtcNow.AddSeconds(15);
+                }
+                if (pointers != null) Send(ns, "event: pointers\ndata: " + pointers + "\n\n");
             }
         } finally {
             lock (room) {
                 room.Count--;
                 if (member != null && room.Members.Remove(member)) room.PresenceVersion++;
+                if (member != null) {
+                    string id = member.Substring(0, 16);
+                    if (!room.Members.Any(m => m.StartsWith(id + ":")) && room.Pointers.Remove(id))
+                        room.PointerVersion++;
+                }
                 room.LastActive = DateTime.UtcNow;
                 Monitor.PulseAll(room);
             }

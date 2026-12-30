@@ -56,6 +56,7 @@ async function main() {
       }
       await until(() => run("!!document.querySelector('#btnStart') && typeof App !== 'undefined' && !!App.markers && !$('btnStart').disabled"), url);
       await command('Network.enable', {});
+      run.focus = () => command('Emulation.setFocusEmulationEnabled', { enabled: true });
       run.close = () => ws.send(JSON.stringify({ id: ++id, method: 'Page.close' }));
       run.capture = async name => {
         if (!process.env.SCREEN_DIR) return;
@@ -122,7 +123,27 @@ async function main() {
     await until(() => solo("App.markers.markers[0]?.label === 'Группа'"), 'Правки участника');
     await until(() => solo("$('roomMembers').children.length === 2 && $('roomMembers').textContent.includes('Петров П.П.') && $('roomMembers').querySelector('strong')?.parentNode.textContent.includes('Иванов')"), 'Список участников и метка Вы');
     await until(() => guest("$('roomMembers').textContent.includes('Иванов И.И.')"), 'Список на втором клиенте');
+    await solo.focus();
+    await guest.focus();
+    await until(async () => await solo('!!App.bitmap && !document.hidden') && await guest('!!App.bitmap && !document.hidden'), 'Обе карты видимы');
+    const point = (page, dx) => page(`$('btnPointer').click(); App.canvas.dispatchEvent(new MouseEvent('mousemove', { clientX: Math.round(App.vp.w/2)+${dx}, clientY: Math.round(App.vp.h/2) }))`);
+    await point(guest, -65);
+    await until(() => solo("document.querySelector('.map-pointer')?.textContent === 'Петров П.П.'"), 'Указка с фамилией');
+    const coords = await guest("App.vp.screenToImage(App.mouse.sx, App.mouse.sy)");
+    await solo("App.vp.zoomAt(App.vp.w/2, App.vp.h/2, 1.5); App.vp.panBy(20, 15); requestRender()");
+    await until(() => solo(`(() => {
+      const expected = App.vp.imageToScreen(${coords.x}, ${coords.y});
+      const actual = document.querySelector('.map-pointer').getBoundingClientRect();
+      return Math.hypot(expected.x - actual.x, expected.y - actual.y) < 1;
+    })()`), 'Привязка указки при другом масштабе и смещении');
+    await point(solo, 40);
+    await until(async () => await solo("document.querySelectorAll('.map-pointer').length === 2") &&
+      await guest("document.querySelectorAll('.map-pointer').length === 2"), 'Две одновременные указки');
     await solo.capture('members');
+    await guest("App.canvas.dispatchEvent(new MouseEvent('mouseleave'))");
+    await solo("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+    await until(async () => await solo("!document.querySelector('.map-pointer')") &&
+      await guest("!document.querySelector('.map-pointer')"), 'Уход за край карты и Esc');
     await solo("$('roomToggle').click()");
     if (!await solo("$('roomBody').classList.contains('hidden') && $('roomTitle').textContent.includes('" + code + "')")) throw Error('Сворачивание');
     await solo("$('roomToggle').click()");

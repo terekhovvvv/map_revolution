@@ -146,6 +146,7 @@ function requestRender() {
 
 function render() {
   const { ctx, vp, cal } = App;
+  App.updatePointers?.();
   const dpr = vp.dpr;
 
   // Фон «рабочего стола» — прозрачный: сквозь канву виден
@@ -784,6 +785,9 @@ function drawBlankSheet(ctx) {
 function setMode(mode) {
   App.mode = mode;
   App.drawingShape = null; // незавершённая протяжка отменяется при смене режима
+  $('btnPointer').classList.toggle('active', mode === 'pointer');
+  $('btnPointer').setAttribute('aria-pressed', String(mode === 'pointer'));
+  App.canvas.classList.toggle('pointing', mode === 'pointer');
   $('btnPan').classList.toggle('active', mode === 'pan');
   $('btnRuler').classList.toggle('active', mode === 'ruler');
   $('btnMarker').classList.toggle('active', mode === 'marker');
@@ -897,7 +901,7 @@ function bindEvents() {
       }
     }
     // Панорамирование: ЛКМ в режиме обзора или СКМ в любом режиме
-    if (e.button === 1 || (e.button === 0 && App.mode === 'pan')) {
+    if (e.button === 1 || (e.button === 0 && (App.mode === 'pan' || App.mode === 'pointer'))) {
       drag = { startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false };
       cv.classList.add('dragging');
       cv.setPointerCapture(e.pointerId);
@@ -1224,6 +1228,7 @@ function bindEvents() {
 
   // Двойной клик — завершить линейку / открыть карточку объекта
   cv.addEventListener('dblclick', e => {
+    if (App.mode === 'pointer') return;
     if (App.mode === 'ruler') {
       e.preventDefault();
       // клики, породившие dblclick, продублировали последнюю точку — убираем
@@ -1255,6 +1260,7 @@ function bindEvents() {
   cv.addEventListener('contextmenu', e => {
     e.preventDefault();
     hideLockPop();
+    if (App.mode === 'pointer') { setMode('pan'); return; }
     if (App.mode === 'ruler') {
       // ПКМ завершает замер — и сразу обзор, чтобы двигать карту
       finishRuler();
@@ -1329,7 +1335,7 @@ function bindEvents() {
       else if (App.mode === 'ruler') { finishRuler(); setMode('pan'); }
       else if (App.dragObj) { App.dragObj = null; requestRender(); }
       else if (App.eraserBox) { App.eraserBox = null; requestRender(); }
-      else if (App.mode === 'eraser') setMode('pan');
+      else if (App.mode === 'eraser' || App.mode === 'pointer') setMode('pan');
       // липкий карандаш: Esc снимает инструмент (если не открыта карточка)
       else if (App.shapeType === 'pencil' &&
                $('markerPop').classList.contains('hidden')) clearToolSelection();

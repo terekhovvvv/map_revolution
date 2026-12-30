@@ -5,7 +5,7 @@ const rooms = new Map();
 function newRoom(code) {
   const session = randomUUID();
   const room = {
-    session, clients: new Set(), revision: 0, lastActive: Date.now(),
+    session, clients: new Set(), pointers: new Map(), revision: 0, lastActive: Date.now(),
     snapshot: JSON.stringify({ session, revision: 0, markers: [], shapes: [] })
   };
   rooms.set(code, room);
@@ -36,9 +36,16 @@ function broadcast({ clients }, event, data) {
   }
 }
 
+function pointers(room) {
+  broadcast(room, 'pointers', JSON.stringify([...room.pointers.values()]));
+}
+
 function presence(room) {
   const members = [...room.clients].map(c => c.member).filter(Boolean);
   broadcast(room, 'members', JSON.stringify(members));
+  const active = new Set(members.map(m => m.slice(0, 16)));
+  for (const id of room.pointers.keys()) if (!active.has(id)) room.pointers.delete(id);
+  pointers(room);
   broadcast(room, 'presence', members.length);
 }
 
@@ -94,6 +101,19 @@ module.exports = function shared(req, res, route) {
     let data;
     try { data = JSON.parse(Buffer.concat(chunks).toString()); }
     catch { return res.writeHead(400).end(); }
+    // Указки не меняют версию карты. [id] снимает указку, [id,x,y] перемещает.
+    if (Array.isArray(data)) {
+      const [id] = data;
+      if (!/^[a-f0-9]{16}$/.test(id) || typeof id !== 'string' ||
+          ![...clients].some(c => c.member?.startsWith(id + ':')))
+        return res.writeHead(403).end();
+      if (data.length === 1) room.pointers.delete(id);
+      else if (data.length === 3 && data.slice(1).every(n => Number.isInteger(n) && n >= 0 && n < 1000000))
+        room.pointers.set(id, data);
+      else return res.writeHead(400).end();
+      pointers(room);
+      return res.writeHead(204).end();
+    }
     if (!data || !valid(data)) return res.writeHead(400).end();
     res.setHeader('Content-Type', 'application/json');
     if (data.session !== session || data.revision !== room.revision)

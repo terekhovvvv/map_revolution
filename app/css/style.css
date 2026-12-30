@@ -737,3 +737,23 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
 #roomMembers li::before { content: ''; flex: 0 0 10px; height: 10px; border-radius: 50%; background: var(--member-color); }
 #roomMembers strong { margin-left: auto; color: var(--gold-soft); font-size: 12px; }
 #roomLeave { margin-top: 6px; }
+
+#btnPointer { margin: 4px 0; }
+#map.pointing { cursor: crosshair; }
+.map-pointer {
+  position: fixed; top: 0; left: 0; z-index: 5; pointer-events: none;
+  color: var(--member-color); filter: drop-shadow(0 1px 2px #13180d);
+}
+.map-pointer::before {
+  content: ''; display: block; width: 21px; height: 25px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 58%, 57% 62%, 75% 91%, 57% 100%, 38% 69%, 10% 96%);
+}
+.map-pointer span {
+  position: absolute; left: 19px; top: 20px; width: max-content;
+  max-width: 175px; overflow-wrap: anywhere; padding: 4px 9px;
+  border-radius: 3px 9px 9px; font-size: 13px; font-weight: 700;
+  color: #141810; background: var(--member-color);
+}
+.map-pointer.left span { left: auto; right: 24px; }
+.map-pointer.above span { top: auto; bottom: 30px; }

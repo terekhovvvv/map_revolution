@@ -142,6 +142,10 @@ async function copyInvitation() {
   }
 }
 
+function memberColor(id) {
+  return 'hsl(' + (parseInt(id.slice(0, 8), 16) % 360) + ' 75% 70%)';
+}
+
 function renderMembers(entries, self) {
   const list = $('roomMembers');
   const members = new Map();
@@ -155,8 +159,7 @@ function renderMembers(entries, self) {
   for (const [id, name] of members) {
     const row = document.createElement('li');
     row.textContent = name;
-    const hue = parseInt(id.slice(0, 8), 16) % 360;
-    row.style.setProperty('--member-color', 'hsl(' + hue + ' 75% 70%)');
+    row.style.setProperty('--member-color', memberColor(id));
     if (id === self) {
       const badge = document.createElement('strong');
       badge.textContent = 'Вы';
@@ -164,6 +167,87 @@ function renderMembers(entries, self) {
     }
     list.append(row);
   }
+  return members;
+}
+
+// Координаты в пикселях исходного листа одинаковы при любом масштабе.
+// DOM-слой не попадает в экспорт PNG и не перехватывает мышь.
+function setupPointers(self, endpoint, connected) {
+  const cursors = new Map();
+  let names = new Map(), remote = [], local = null;
+  let sent = '', busy = false;
+
+  function draw() {
+    const visible = new Set();
+    function place([id, x, y]) {
+      if (!names.has(id)) return;
+      const p = App.vp.imageToScreen(x, y);
+      if (p.x < 0 || p.y < 0 || p.x > App.vp.w || p.y > App.vp.h) return;
+      visible.add(id);
+      let cursor = cursors.get(id);
+      if (!cursor) {
+        cursor = document.createElement('div');
+        cursor.className = 'map-pointer';
+        cursor.style.setProperty('--member-color', memberColor(id));
+        cursor.append(document.createElement('span'));
+        document.body.append(cursor);
+        cursors.set(id, cursor);
+      }
+      const label = cursor.firstChild;
+      if (label.textContent !== names.get(id)) label.textContent = names.get(id);
+      cursor.style.transform = 'translate(' + p.x + 'px,' + p.y + 'px)';
+      cursor.classList.toggle('left', p.x > App.vp.w - 200);
+      cursor.classList.toggle('above', p.y > App.vp.h - 58);
+    }
+    for (const point of remote) if (point[0] !== self) place(point);
+    if (local) place(local);
+    for (const [id, cursor] of cursors) {
+      if (!visible.has(id)) {
+        cursor.remove();
+        cursors.delete(id);
+      }
+    }
+  }
+
+  App.updatePointers = () => {
+    local = null;
+    const { sx, sy, inside } = App.mouse;
+    if (App.mode === 'pointer' && inside && !document.hidden && connected()) {
+      const { x, y } = App.vp.screenToImage(sx, sy);
+      if (x >= 0 && y >= 0 && x <= App.imgW && y <= App.imgH)
+        local = [self, Math.round(x), Math.round(y)];
+    }
+    draw();
+  };
+
+  // Не копим очередь перемещений при медленном соединении.
+  async function send() {
+    if (busy || !connected() || (!local && !sent)) return;
+    const body = JSON.stringify(local || [self]);
+    if (body === sent) return;
+    busy = true;
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body, signal: AbortSignal.timeout(3000)
+      });
+      if (res.ok) sent = body === JSON.stringify([self]) ? '' : body;
+      else if (res.status === 400 || res.status === 404) {
+        sent = '';
+        setMode('pan');
+        toast('Указка недоступна на этой версии сервера');
+      }
+    } catch { /* следующая отправка передаст актуальное положение */ }
+    finally { busy = false; }
+  }
+  setInterval(send, 50);
+  document.addEventListener('visibilitychange', () => { App.updatePointers(); send(); });
+  $('btnPointer').onclick = () => setMode(App.mode === 'pointer' ? 'pan' : 'pointer');
+  return {
+    members(list) { names = list; App.updatePointers(); },
+    positions(points) { remote = points; draw(); },
+    reset() { sent = ''; remote = []; local = null; draw(); }
+  };
 }
 
 function connectSharedMap(code) {
@@ -187,6 +271,8 @@ function connectSharedMap(code) {
   const self = Array.from(crypto.getRandomValues(new Uint8Array(8)),
     n => n.toString(16).padStart(2, '0')).join('');
   let stream;
+  const pointers = setupPointers(self, endpoint,
+    () => !stopped && stream?.readyState === EventSource.OPEN);
   $('roomTitle').textContent = code ? 'Сессия ' + code : 'Общая карта';
   $('roomToggle').onclick = () => {
     const hidden = $('roomBody').classList.toggle('hidden');
@@ -214,6 +300,7 @@ function connectSharedMap(code) {
   function stop(message) {
     stopped = true;
     stream.close();
+    pointers.reset();
     report(message);
     toast(message, 8000);
   }
@@ -235,10 +322,12 @@ function connectSharedMap(code) {
     stream.addEventListener('members', e => {
       if (lastMembers === e.data) return;
       lastMembers = e.data;
-      renderMembers(JSON.parse(e.data), self);
+      pointers.members(renderMembers(JSON.parse(e.data), self));
     });
+    stream.addEventListener('pointers', e => pointers.positions(JSON.parse(e.data)));
     stream.addEventListener('map', e => receive(JSON.parse(e.data)));
     stream.onerror = () => {
+      pointers.reset();
       lastMembers = undefined;
       $('roomTotal').textContent = 'Нет связи';
       $('roomMembers').replaceChildren();
