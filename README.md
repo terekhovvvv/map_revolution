@@ -21,7 +21,19 @@
 
 ## Сервер ASP.NET Core 10
 
-Новый сервер находится в `tools/Beresta.Server/`. Клиент из `app/` и протокол
+Решение [Beresta.sln](Beresta.sln) содержит четыре проекта. Запускаемый проект
+в Visual Studio — **Beresta.API**.
+
+| Проект | Ответственность |
+|---|---|
+| [Beresta.Domain](src/Beresta.Domain) | Правила версий карты, участие в комнате, распределение цветов и указки. Не зависит от остальных проектов и ASP.NET Core. |
+| [Beresta.Application](src/Beresta.Application) | Сценарии создания и изменения комнаты, проверка данных карты, поток изменений и интерфейс `IRoomRepository`. Зависит от Domain. |
+| [Beresta.Infrastructure](src/Beresta.Infrastructure) | Реализация репозитория в памяти и выбор IPv4. Реализует контракт Application. |
+| [Beresta.API](src/Beresta.API) | Запуск Kestrel, регистрация зависимостей, HTTP-маршруты, SSE и раздача файлов. |
+
+Оба слушателя Kestrel (локальный и сетевой) используют один экземпляр
+`InMemoryRoomRepository`. Код HTTP и формат событий изолированы в API.
+Клиент из `app/` и протокол
 HTTP + SSE общие с прежними серверами. Сессии живут в памяти процесса.
 На этапе миграции корневой `beresta.exe` остаётся сборкой .NET Framework.
 
@@ -30,18 +42,18 @@ HTTP + SSE общие с прежними серверами. Сессии жи�
 В корне репозитория с установленным .NET 10 SDK выполните
 
 ```sh
-dotnet run --project tools/Beresta.Server
+dotnet run --project src/Beresta.API
 ```
 
 Сервер откроет браузер. По умолчанию используется порт 7100, доступ по сети
 включается при создании первой сессии. Аргументы передаются после `--`,
-например `dotnet run --project tools/Beresta.Server -- --port 7104 --no-browser`.
+например `dotnet run --project src/Beresta.API -- --port 7104 --no-browser`.
 Явный `--host` отключает автовыбор сетевого адреса.
 
 ### Автономная сборка Windows x64
 
 ```sh
-dotnet publish tools/Beresta.Server -c Release -r win-x64 -o tools/Beresta.Server/dist/win-x64
+dotnet publish src/Beresta.API -c Release -r win-x64 -o src/Beresta.API/dist/win-x64
 ```
 
 Из каталога публикации перенесите `beresta.exe` и папку `app` вместе.
@@ -51,7 +63,8 @@ dotnet publish tools/Beresta.Server -c Release -r win-x64 -o tools/Beresta.Serve
 ### Проверка совместимости
 
 ```sh
-dotnet build tools/Beresta.Server -c Release
+dotnet build Beresta.sln -c Release
+dotnet run --file tools/tests/room_rules.cs
 node tools/tests/exe_server_test.js --core
 node tools/tests/shared_test.js --core
 ```

@@ -6,7 +6,7 @@ module.exports = function startLauncher(port, stdio) {
   const args = [path.resolve(__dirname, '../../beresta.exe'), '--port', String(port), '--no-browser'];
   if (!process.env.TEST_LAN) args.push('--host', '127.0.0.1');
   if (process.argv.includes('--core')) {
-    args[0] = path.resolve(__dirname, '../Beresta.Server/bin/Release/net10.0/beresta.dll');
+    args[0] = path.resolve(__dirname, '../../src/Beresta.API/bin/Release/net10.0/beresta.dll');
     return spawn('dotnet', args, { stdio });
   }
   const config = process.env.BERESTA_RUNTIME_CONFIG;

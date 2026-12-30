@@ -14,3 +14,7 @@ beresta_portable.zip
 /tools/Beresta.Server/bin/
 /tools/Beresta.Server/obj/
 /tools/Beresta.Server/dist/
+
+/src/*/bin/
+/src/*/obj/
+/src/*/dist/

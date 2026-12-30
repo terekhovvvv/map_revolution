@@ -1,3 +1,6 @@
+using Beresta.API;
+using Beresta.Application;
+using Beresta.Infrastructure;
 using System.Diagnostics;
 using System.Net;
 using System.Net.NetworkInformation;
@@ -36,7 +39,7 @@ if (!File.Exists(Path.Combine(root, "index.html")))
     return 1;
 }
 
-var rooms = new RoomDirectory();
+var rooms = new InMemoryRoomRepository(TimeProvider.System);
 var lanLock = new SemaphoreSlim(1);
 WebApplication? lan = null;
 var local = host ?? IPAddress.Loopback;
@@ -84,6 +87,10 @@ WebApplication CreateServer(IPAddress address)
         options.Limits.MaxRequestBodySize = MapData.ProjectLimit;
         options.AddServerHeader = false;
     });
+    builder.Services.AddSingleton(TimeProvider.System);
+    builder.Services.AddSingleton<IRoomRepository>(rooms);
+    builder.Services.AddSingleton<RoomService>();
+    builder.Services.AddSingleton(new LanAccess(host == null ? StartLan : null));
     var app = builder.Build();
     app.Use(async (context, next) =>
     {
@@ -110,34 +117,8 @@ WebApplication CreateServer(IPAddress address)
                 file.Context.Response.Headers.CacheControl = "no-store";
         }
     });
-    app.MapPost("/api/rooms", (HttpRequest req) => CreateRoom(req.HttpContext, false));
-    app.MapPost("/api/projects", (HttpRequest req) => CreateRoom(req.HttpContext, true));
-    app.MapGet("/api/rooms/{code}", (string code) =>
-        rooms.Find(code) is null ? Results.NotFound() : Results.NoContent());
-    app.MapGet("/api/map/{code?}", async (HttpContext ctx, string? code) =>
-    {
-        if (rooms.Find(code ?? "") is not { } room) { ctx.Response.StatusCode = 404; return; }
-        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(
-            ctx.RequestAborted, app.Lifetime.ApplicationStopping);
-        await room.Subscribe(ctx, cancel.Token);
-    });
-    app.MapPost("/api/map/{code?}", async (HttpContext ctx, string? code) =>
-    {
-        if (rooms.Find(code ?? "") is not { } room) return Results.NotFound();
-        var body = await MapData.Read(ctx, MapData.MapLimit);
-        return room.Update(body);
-    });
+    app.MapRoomEndpoints();
     return app;
-}
-
-async Task<IResult> CreateRoom(HttpContext ctx, bool project)
-{
-    var room = project ? Room.FromProject(await MapData.Read(ctx, MapData.ProjectLimit)) : new Room();
-    if (room is null) return Results.BadRequest();
-    if (rooms.Add(room) is not { } code) return Results.StatusCode(503);
-    var address = host == null && IPAddress.IsLoopback(ctx.Connection.LocalIpAddress!)
-        ? await StartLan() : null;
-    return Results.Json(new { code, session = room.Id, address }, statusCode: 201);
 }
 
 // До первой сетевой сессии открываем только loopback. У двух слушателей
@@ -148,15 +129,7 @@ async Task<string?> StartLan()
     try
     {
         if (lan != null) return lan.Urls.FirstOrDefault();
-        var addresses = NetworkInterface.GetAllNetworkInterfaces()
-            .Where(n => n.OperationalStatus == OperationalStatus.Up &&
-                n.NetworkInterfaceType is not (NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel))
-            .Select(n => n.GetIPProperties())
-            .OrderByDescending(p => p.GatewayAddresses.Count > 0)
-            .SelectMany(p => p.UnicastAddresses).Select(a => a.Address)
-            .Where(ip => ip.GetAddressBytes() is [10, _, _, _] or [192, 168, _, _]
-                or [172, >= 16 and <= 31, _, _]);
-        foreach (var ip in addresses)
+        foreach (var ip in NetworkAddresses.PrivateIPv4())
         {
             var candidate = CreateServer(ip);
             try

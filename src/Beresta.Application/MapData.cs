@@ -1,24 +1,13 @@
 using System.Text.Json;
-using Microsoft.AspNetCore.Http.Features;
+
+namespace Beresta.Application;
 
 // Проверяем обязательные поля, сохраняя дополнительные свойства объектов,
 // например стили надписей, при пересылке между клиентами разных версий.
-static class MapData
+public static class MapData
 {
     public const int MapLimit = 2 * 1024 * 1024;
     public const int ProjectLimit = 16 * 1024 * 1024;
-
-    public static async Task<JsonElement> Read(HttpContext context, int limit)
-    {
-        if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } feature)
-            feature.MaxRequestBodySize = limit;
-        try
-        {
-            return await JsonSerializer.DeserializeAsync<JsonElement>(
-                context.Request.Body, cancellationToken: context.RequestAborted);
-        }
-        catch (JsonException) { return default; }
-    }
 
     public static JsonElement Field(this JsonElement item, string key) =>
         item.ValueKind == JsonValueKind.Object && item.TryGetProperty(key, out var value) ? value : default;
