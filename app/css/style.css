@@ -762,3 +762,14 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
 }
 .map-pointer.left span { left: auto; right: 20px; }
 .map-pointer.above span { top: auto; bottom: 24px; }
+
+#shareDialog {
+  margin: auto; width: min(440px, 94vw); padding: 24px;
+  color: var(--text); background: #1d2316; border: 1px solid var(--panel-border);
+  border-radius: 16px; box-shadow: 0 16px 55px #0008;
+}
+#shareDialog::backdrop { background: #0c10099e; }
+#shareTitle { margin: 0; color: var(--gold-soft); font: 600 21px var(--font-head); }
+#shareMessage { margin: 16px 0; line-height: 1.5; }
+#shareUrl { width: 100%; margin-bottom: 18px; }
+#shareDialog div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }

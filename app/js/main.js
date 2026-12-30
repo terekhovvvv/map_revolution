@@ -614,14 +614,14 @@ function renderPageTabs() {
   for (const p of App.pages) {
     const tab = document.createElement('div');
     tab.className = 'ptab' + (p.id === App.activePageId ? ' active' : '');
-    tab.title = `${p.name}\nКлик — переключить · двойной клик — переименовать`;
+    tab.title = App.markers.shared ? p.name : `${p.name}\nКлик — переключить · двойной клик — переименовать`;
     const icon = document.createElement('span');
     icon.textContent = p.kind === 'map' ? '🗺 ' : '▢ ';
     const label = document.createElement('span');
     label.textContent = p.name;
     tab.appendChild(icon);
     tab.appendChild(label);
-    if (App.pages.length > 1) {
+    if (!App.markers.shared && App.pages.length > 1) {
       const x = document.createElement('button');
       x.className = 'ptab-x';
       x.textContent = '×';
@@ -630,7 +630,7 @@ function renderPageTabs() {
       tab.appendChild(x);
     }
     tab.addEventListener('click', () => switchPage(p.id));
-    tab.addEventListener('dblclick', () => {
+    if (!App.markers.shared) tab.addEventListener('dblclick', () => {
       const name = prompt('Новое название страницы:', p.name);
       if (name !== null && name.trim()) { p.name = name.trim(); renderPageTabs(); }
     });
@@ -1595,7 +1595,7 @@ function buildSymbolPalette() {
     title.textContent = gname;
     const grid = document.createElement('div');
     grid.className = 'symbol-palette';
-    for (const s of syms) grid.appendChild(buildSymbolButton(s));
+    for (const s of syms) grid.appendChild(buildSymbolButton(s, !App.markers.shared));
     sec.append(title, grid);
     box.appendChild(sec);
   }

@@ -33,11 +33,22 @@
 
 <!-- Выпадающее меню «Обстановка» -->
 <div id="envMenu" class="panel tb-menu hidden">
+  <button id="shareProject">Поделиться картой</button>
   <button id="btnExportMarkers">💾 Сохранить</button>
   <button id="btnImportMarkers">📂 Загрузить</button>
   <button id="btnExportPng">🖼 Экспорт PNG</button>
   <button id="btnClearMarkers" class="danger">🗑 Удалить все знаки</button>
 </div>
+
+<dialog id="shareDialog" aria-labelledby="shareTitle">
+  <h2 id="shareTitle">Поделиться картой</h2>
+  <p id="shareMessage" role="status"></p>
+  <input id="shareUrl" class="hidden" type="text" readonly aria-label="Ссылка на карту">
+  <div>
+    <button id="shareClose">Отмена</button>
+    <button id="shareConfirm" class="primary">Создать сессию</button>
+  </div>
+</dialog>
 
 <!-- Выпадающее меню «Подписи»: круглые галочки -->
 <div id="textMenu" class="panel tb-menu hidden">

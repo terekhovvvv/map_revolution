@@ -194,6 +194,61 @@ async function main() {
     console.log('✓ Изоляция сессий');
     await guest("$('roomLeave').click()");
     await until(() => solo("$('roomMembers').children.length === 1 && !$('roomMembers').textContent.includes('Петров')"), 'Выход участника');
+    for (const page of [solo, guest, viaLink, other]) page.close();
+
+    // Переход из одиночной карты без перезагрузки, с двумя листами и PNG.
+    const host = await tab('/');
+    await until(() => host('!!App.bitmap && App.cal.isReady'), 'Готовность одиночной карты');
+    await host(`
+      $('btnStart').click(); $('btnHelpClose').click();
+      App.markers.add('text','red',25,36,'Лист 1');
+      const oldPrompt = window.prompt;
+      window.prompt = () => 'Схема';
+      addPage('blank');
+      window.prompt = oldPrompt;
+      const png = document.createElement('canvas').toDataURL('image/png');
+      const symbol = App.markers.addSymbol('Свой знак', png, 'sym1', 'Мои');
+      Object.assign(App.markers.add('custom', '', 33, 25, 'Знак'), { symbol: symbol.key, size: 0.4 });
+      App.ruler.addPoint(30, 20); App.ruler.addPoint(32, 24); App.ruler.finish();
+      History.push();
+      App.markers.addShape('line', 'red', 20, 30, 25, 31, 'Линия');
+      App.vp.zoomAt(200, 150, 2);
+      $('chkHideCities').click();
+      $('btnEnv').click(); $('shareProject').click()
+    `);
+    const before = await host('JSON.stringify([History.snapshot(), App.vp.scale, History.undoStack])');
+    await host.capture('share-project');
+    await host.offline(true);
+    await host("$('shareConfirm').click()");
+    await until(() => host("!$('shareConfirm').disabled && !App.markers.shared && $('shareDialog').open"), 'Отказ сети оставляет одиночный режим');
+    await host.offline(false);
+    await host("$('shareConfirm').click()");
+    await until(() => host("App.markers.shared && !$('shareUrl').classList.contains('hidden')"), 'Создание сессии из проекта');
+    if (await host('JSON.stringify([History.snapshot(), App.vp.scale, History.undoStack])') !== before)
+      throw Error('Изменилась карта ведущего');
+    await host.capture('shared-project');
+    const projectUrl = await host("$('shareUrl').value");
+    await host("$('shareClose').click()");
+    const reader = await tab(projectUrl);
+    await until(() => reader(`App.pages.length === 2 && App.activePageId === 2 && activePage().name === 'Схема' &&
+      activePage().kind === 'blank' && App.markers.symbolByKey('sym1')?.img.naturalWidth &&
+      App.markers.markers[0]?.symbol === 'sym1' && App.markers.shapes[0]?.label === 'Линия' &&
+      App.ruler.saved.length === 1 && App.ruler.finished && App.ruler.points.length === 2 &&
+      App.pageContent[1].markers[0]?.label === 'Лист 1' && !App.showCityLabels`), 'Страницы, PNG, слои, измерения и фигуры переданы');
+    await reader("$('btnStart').click(); $('btnHelpClose').click(); switchPage(1); App.markers.markers[0].label = 'Новая подпись'");
+    await host("App.markers.shapes[0].label = 'Новая линия'");
+    await until(async () => await host("App.activePageId === 2 && App.pageContent[1].markers[0]?.label === 'Новая подпись'") &&
+      await reader("App.activePageId === 1 && App.pageContent[2].shapes[0]?.label === 'Новая линия'"), 'Независимые изменения на разных страницах');
+    await host.focus();
+    await reader.focus();
+    await point(host, 0);
+    await until(() => host("!!document.querySelector('.map-pointer')"), 'Указка на листе ведущего');
+    await sleep(350);
+    if (await reader("!!document.querySelector('.map-pointer')")) throw Error('Указка видна на другом листе');
+    await reader('switchPage(2)');
+    await until(() => reader("!!document.querySelector('.map-pointer')"), 'Указка видна на соответствующем листе');
+    const late = await tab(projectUrl);
+    await until(() => late("App.pageContent[1].markers[0]?.label === 'Новая подпись' && App.markers.shapes[0]?.label === 'Новая линия'"), 'Поздний вход в изменённый проект');
   } finally {
     server.kill();
     browser.kill();

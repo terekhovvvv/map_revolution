@@ -39,6 +39,109 @@ function sharedPatch(before, after) {
   };
 }
 
+// Метаданные передаются один раз. В дальнейших правках участвуют только
+// знаки и рисунки, идентификаторы которых уникальны в пределах листа.
+function prepareProject() {
+  const { pages, symbols } = exportPayload();
+  const sheets = pages.map(({ content }) => ({ markers: content.markers || [], shapes: content.shapes || [] }));
+  const meta = {
+    activePageId: App.activePageId, symbols,
+    hidden: ['chkHideElems', 'chkHideMap', 'chkHideObjects', 'chkHideCities'].filter(id => $(id).checked),
+    pages: pages.map(({ id, name, kind, content }) => ({
+      id, name, kind, content: {
+        measurements: content.measurements || [], rulerPoints: content.rulerPoints || [],
+        rulerFinished: content.rulerFinished
+      }
+    }))
+  };
+  if (new Set(pages.map(p => p.id)).size !== pages.length)
+    throw Error('У страниц совпадают номера. Проверьте исходный файл.');
+  if (new Blob([JSON.stringify(sheets)]).size > 2097152 - 128)
+    throw Error('Знаки и рисунки занимают больше 2 МиБ. Сессия не создана.');
+  const body = JSON.stringify({ meta, sheets });
+  if (new Blob([body]).size > 16777216)
+    throw Error('Проект с палитрой занимает больше 16 МиБ. Сессия не создана.');
+  return body;
+}
+
+function bindProjectSharing() {
+  const dialog = $('shareDialog');
+  const submit = $('shareConfirm');
+  const close = $('shareClose');
+  const message = $('shareMessage');
+  $('shareProject').onclick = () => {
+    message.textContent = 'Все страницы (' + App.pages.length + '), включая скрытые объекты, ' +
+      'измерения и загруженные знаки, будут доступны участникам. Они смогут менять и удалять объекты.';
+    dialog.showModal();
+  };
+  dialog.addEventListener('keydown', e => e.stopPropagation());
+  dialog.oncancel = e => { if (submit.disabled) e.preventDefault(); };
+  close.onclick = () => dialog.close();
+  submit.onclick = async () => {
+    if (App.markers.shared) {
+      dialog.close();
+      await copyInvitation();
+      return;
+    }
+    submit.disabled = close.disabled = true;
+    message.textContent = 'Создаём сессию…';
+    try {
+      if (!/^https?:$/.test(location.protocol)) throw Error('Для сетевой работы откройте БЕРЕСТУ через сервер.');
+      const body = prepareProject();
+      const res = await fetch('/api/projects', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body, signal: AbortSignal.timeout(30000)
+      });
+      if (!res.ok) {
+        if (res.status === 404) throw Error('Для публикации нужен обновлённый сервер БЕРЕСТЫ.');
+        if (res.status === 503) throw Error('Достигнут лимит сессий на сервере.');
+        throw Error('Сервер не принял проект (' + res.status + ').');
+      }
+      const { code, address, session } = await res.json();
+      if (!/^[0-9]{6}$/.test(code) || !session) throw Error('Сервер не подтвердил создание сессии.');
+      window.history.replaceState({ address }, '', '/shared?room=' + code);
+      App.markers.shared = true;
+      renderPageTabs();
+      buildSymbolPalette();
+      connectSharedMap(code, { session, revision: 0, sheets: JSON.parse(body).sheets });
+      $('shareTitle').textContent = 'Сессия ' + code;
+      message.textContent = $('inviteHint').textContent;
+      $('shareUrl').value = $('roomLink').value;
+      $('shareUrl').classList.remove('hidden');
+      submit.textContent = 'Скопировать ссылку';
+      close.textContent = 'К карте';
+    } catch (err) {
+      message.textContent = (err instanceof TypeError || err.name === 'TimeoutError'
+        ? 'Нет ответа от сервера.' : err.message) + ' Одиночная карта сохранена в этой вкладке.';
+    } finally {
+      submit.disabled = close.disabled = false;
+    }
+  };
+}
+
+function loadSharedProject(meta) {
+  if (!Array.isArray(meta.pages) || !meta.pages.length || !Array.isArray(meta.symbols) ||
+      !meta.pages.every(p => p && Number.isFinite(p.id) && p.content &&
+        Array.isArray(p.content.measurements) && Array.isArray(p.content.rulerPoints)) ||
+      !meta.symbols.every(s => s && typeof s.dataUrl === 'string' && s.dataUrl.startsWith('data:image/')))
+    throw Error('Некорректный проект');
+  App.markers.symbolsFromJSON(meta.symbols);
+  buildSymbolPalette();
+  App.pages = meta.pages.map(p => ({ id: p.id, name: String(p.name), kind: p.kind === 'blank' ? 'blank' : 'map' }));
+  App.pageContent = {};
+  for (const { id, content } of meta.pages) {
+    App.pageContent[id] = {
+      markers: [], shapes: [], measurements: content.measurements,
+      rulerPoints: content.rulerPoints, rulerFinished: !!content.rulerFinished
+    };
+  }
+  loadPage(App.pages.find(p => p.id === meta.activePageId) || App.pages[0]);
+  renderPageTabs();
+  for (const id of ['chkHideElems', 'chkHideMap', 'chkHideObjects', 'chkHideCities'])
+    $(id).checked = Array.isArray(meta.hidden) && meta.hidden.includes(id);
+  $('chkHideElems').dispatchEvent(new Event('change'));
+}
+
 function bindNetworkMenu() {
   const format = /^[0-9]{6}$/;
   if (App.markers.shared) {
@@ -50,6 +153,7 @@ function bindNetworkMenu() {
     connectSharedMap(code);
     return;
   }
+  bindProjectSharing();
   const message = $('netMessage');
   const form = $('roomForm');
   const input = $('roomCode');
@@ -196,7 +300,8 @@ function setupPointers(self, endpoint, connected) {
 
   function draw() {
     const visible = new Set();
-    function place([id, x, y]) {
+    function place([id, x, y, page = 0]) {
+      if (App.pages[page]?.id !== App.activePageId) return;
       const member = members.get(id);
       if (!member) return;
       const p = App.vp.imageToScreen(x, y);
@@ -234,7 +339,7 @@ function setupPointers(self, endpoint, connected) {
     if (App.mode === 'pointer' && inside && !document.hidden && connected()) {
       const { x, y } = App.vp.screenToImage(sx, sy);
       if (x >= 0 && y >= 0 && x <= App.imgW && y <= App.imgH)
-        local = [self, Math.round(x), Math.round(y)];
+        local = [self, Math.round(x), Math.round(y), App.pages.indexOf(activePage())];
     }
     draw();
   };
@@ -269,7 +374,8 @@ function setupPointers(self, endpoint, connected) {
   };
 }
 
-function connectSharedMap(code) {
+function connectSharedMap(code, initial = null) {
+  $('shareProject').classList.add('hidden');
   showInvitation(code);
   const endpoint = code ? '/api/map/' + code : '/api/map';
   const store = App.markers;
@@ -285,8 +391,20 @@ function connectSharedMap(code) {
   $('statusbar').prepend(status);
   const menuStatus = status.cloneNode();
   start.before(menuStatus);
-  let count = 0, base, incoming, sending = false, stopped = false;
-  let baseline = '';
+  let count = 0, base = initial, incoming, sending = false, stopped = false;
+  let project = !!initial;
+  let baseline = initial ? JSON.stringify(initial) : '';
+  function pageTarget(p) {
+    return p.id === App.activePageId ? store : App.pageContent[p.id];
+  }
+  function currentBody() {
+    if (!project) return JSON.stringify({ ...base, markers: store.markers, shapes: store.shapes });
+    const sheets = App.pages.map(p => {
+      const { markers, shapes } = pageTarget(p);
+      return { markers, shapes };
+    });
+    return JSON.stringify({ ...base, sheets });
+  }
   const self = Array.from(crypto.getRandomValues(new Uint8Array(8)),
     n => n.toString(16).padStart(2, '0')).join('');
   let stream;
@@ -298,20 +416,18 @@ function connectSharedMap(code) {
     $('roomToggle').setAttribute('aria-expanded', String(!hidden));
   };
   $('roomLeave').onclick = () => {
-    const dirty = sending || (base && baseline !== JSON.stringify({
-      ...base, markers: store.markers, shapes: store.shapes
-    }));
+    const dirty = sending || (base && baseline !== currentBody());
     if (dirty && !confirm('Есть неотправленные правки. Покинуть сессию и потерять их?')) return;
     stopped = true;
     stream.close();
     location.replace('/');
   };
-  start.addEventListener('click', () => {
+  function joinMap() {
     const name = $('studentName').value.trim().replace(/\s+/g, ' ') || 'Гость';
     $('roomPanel').classList.remove('hidden');
-    stream.close();
+    stream?.close();
     subscribe(endpoint + '?member=' + self + ':' + encodeURIComponent(name));
-  }, { once: true });
+  }
   function report(message) {
     status.hidden = false;
     status.textContent = menuStatus.textContent = message;
@@ -344,6 +460,15 @@ function connectSharedMap(code) {
       pointers.members(renderMembers(JSON.parse(e.data), self));
     });
     stream.addEventListener('pointers', e => pointers.positions(JSON.parse(e.data)));
+    stream.addEventListener('project', e => {
+      if (project) return;
+      try {
+        loadSharedProject(JSON.parse(e.data));
+        project = true;
+      } catch {
+        stop('Не удалось открыть проект сессии');
+      }
+    });
     stream.addEventListener('map', e => receive(JSON.parse(e.data)));
     stream.onerror = () => {
       pointers.reset();
@@ -363,33 +488,50 @@ function connectSharedMap(code) {
       if (base && !sending && !stopped) online();
     });
   }
-  subscribe(endpoint);
+  if (initial) joinMap();
+  else {
+    start.addEventListener('click', joinMap, { once: true });
+    subscribe(endpoint);
+  }
 
-  function merge(data) {
+  function mergePage(data, previous, page) {
+    const target = pageTarget(page);
     const clean = new MarkerStore(App.cal, App.vp);
     clean.symbols = store.symbols;
     clean.fromJSON(data.markers);
     clean.fromJSONShapes(data.shapes);
-    const markers = sharedPatch(base?.markers || [], clean.markers);
-    const shapes = sharedPatch(base?.shapes || [], clean.shapes);
-    if (markers.conflict(store.markers) || shapes.conflict(store.shapes))
+    const markers = sharedPatch(previous?.markers || [], clean.markers);
+    const shapes = sharedPatch(previous?.shapes || [], clean.shapes);
+    if (markers.conflict(target.markers) || shapes.conflict(target.shapes))
       toast('Конфликт правок. Сохранена первая принятая версия объекта', 5000);
-    if (markers.changed.has(App.selectedMarker) || shapes.changed.has(App.selectedMarker))
+    if (target === store && (markers.changed.has(App.selectedMarker) || shapes.changed.has(App.selectedMarker)))
       hideMarkerPop();
     function apply(target) {
       target.markers = markers.apply(target.markers);
       target.shapes = shapes.apply(target.shapes);
     }
-    apply(store);
-    for (const stack of [History.undoStack, History.redoStack]) {
-      stack.forEach((value, i) => {
-        const snap = JSON.parse(value);
-        apply(snap);
-        stack[i] = JSON.stringify(snap);
-      });
+    apply(target);
+    if (target === store) {
+      for (const stack of [History.undoStack, History.redoStack]) {
+        stack.forEach((value, i) => {
+          const snap = JSON.parse(value);
+          apply(snap);
+          stack[i] = JSON.stringify(snap);
+        });
+      }
     }
-    base = { session: data.session, revision: data.revision,
-      markers: clean.markers, shapes: clean.shapes };
+    return { markers: clean.markers, shapes: clean.shapes };
+  }
+
+  function merge(data) {
+    const { session, revision } = data;
+    if (project) {
+      if (data.sheets?.length !== App.pages.length) return stop('Состав страниц не совпадает с проектом');
+      const sheets = App.pages.map((page, i) => mergePage(data.sheets[i], base?.sheets[i], page));
+      base = { session, revision, sheets };
+    } else {
+      base = { session, revision, ...mergePage(data, base, activePage()) };
+    }
     // Не оставляем в эталоне ссылок на редактируемые объекты.
     baseline = JSON.stringify(base);
     base = JSON.parse(baseline);
@@ -405,8 +547,8 @@ function connectSharedMap(code) {
       if (!base || incoming.revision > base.revision) merge(incoming);
       incoming = null;
     }
-    if (!base) return;
-    const body = JSON.stringify({ ...base, markers: store.markers, shapes: store.shapes });
+    if (!base || stopped) return;
+    const body = currentBody();
     if (body === baseline) return;
     sending = true;
     report('Общая карта · отправка…');

@@ -62,7 +62,8 @@ partial class BerestaLauncher {
         public readonly Dictionary<string, string> Pointers = new Dictionary<string, string>();
         public readonly List<string> Members = new List<string>();
         public DateTime LastActive = DateTime.UtcNow;
-        public string Snapshot;
+        public string Snapshot, Meta;
+        public int PageCount;
         public Room() {
             Snapshot = "{\"session\":\"" + Id + "\",\"revision\":0,\"markers\":[],\"shapes\":[]}";
         }
@@ -99,6 +100,28 @@ partial class BerestaLauncher {
             WriteError(ns, 403, "Forbidden"); return;
         }
         Room room;
+        Room project = null;
+        if (path == "/api/projects" && method == "POST") {
+            byte[] body = ReadBody(ns, headers, initial, 16 * 1024 * 1024);
+            if (body == null) return;
+            try {
+                var root = ReadJson(body);
+                var meta = root.Element("meta");
+                var sheets = root.Element("sheets");
+                if (!Is(meta, "object") || !Is(meta.Element("pages"), "array") ||
+                    !Is(meta.Element("symbols"), "array")) throw new FormatException();
+                int count = meta.Element("pages").Elements().Count();
+                if (count == 0 || !ValidSheets(sheets, count)) throw new FormatException();
+                project = new Room { PageCount = count };
+                meta.Name = "root";
+                project.Meta = WriteJson(meta);
+                var snapshot = ReadJson(Encoding.UTF8.GetBytes(project.Snapshot));
+                snapshot.Element("markers").Remove();
+                snapshot.Element("shapes").Remove();
+                snapshot.Add(sheets);
+                project.Snapshot = WriteJson(snapshot);
+            } catch (Exception) { WriteError(ns, 400, "Bad Request"); return; }
+        }
         string created = null;
         bool check = path.StartsWith("/api/rooms/", StringComparison.Ordinal);
         lock (rooms) {
@@ -109,11 +132,11 @@ partial class BerestaLauncher {
                         rooms.Remove(item.Key);
                 }
             }
-            if (path == "/api/rooms" && method == "POST") {
+            if (project != null || (path == "/api/rooms" && method == "POST")) {
                 if (rooms.Count > 100) { WriteError(ns, 503, "Full"); return; }
                 StartLan();
                 do { created = codes.Next(100000, 1000000).ToString(); } while (rooms.ContainsKey(created));
-                rooms[created] = room = new Room();
+                rooms[created] = room = project ?? new Room();
             } else {
                 string key = path == "/api/map" ? "" :
                     check || path.StartsWith("/api/map/", StringComparison.Ordinal)
@@ -129,7 +152,7 @@ partial class BerestaLauncher {
         if (created != null) {
             string address = IPAddress.IsLoopback(((IPEndPoint)client.Client.LocalEndPoint).Address)
                 ? lanUrl : null;
-            Json(ns, "201 Created", "{\"code\":\"" + created + "\",\"address\":\"" + address + "\"}");
+            Json(ns, "201 Created", "{\"code\":\"" + created + "\",\"session\":\"" + room.Id + "\",\"address\":\"" + address + "\"}");
         } else if (check) {
             Json(ns, "204 No Content", "");
         } else if (method == "GET") {
@@ -152,27 +175,33 @@ partial class BerestaLauncher {
             }
             Subscribe(client, ns, room, member);
         } else {
-            string length;
-            int size;
-            if (!headers.TryGetValue("Content-Length", out length) || !int.TryParse(length, out size) ||
-                size <= 0 || size < initial.Length) { WriteError(ns, 400, "Bad Request"); return; }
-            if (size > 2097152) { WriteError(ns, 413, "Too Large"); return; }
-            byte[] data = new byte[size];
-            initial.CopyTo(data, 0);
-            for (int offset = initial.Length; offset < size;) {
-                int n = ns.Read(data, offset, size - offset);
-                if (n == 0) return;
-                offset += n;
-            }
-            if (data[0] == '[' && size < 64) UpdatePointer(ns, room, Encoding.ASCII.GetString(data));
+            byte[] data = ReadBody(ns, headers, initial, 2097152);
+            if (data == null) return;
+            if (data[0] == '[' && data.Length < 64) UpdatePointer(ns, room, Encoding.ASCII.GetString(data));
             else UpdateMap(ns, room, data);
         }
+    }
+
+    static byte[] ReadBody(NetworkStream ns, Dictionary<string,string> headers, byte[] initial, int limit) {
+        string length;
+        int size;
+        if (!headers.TryGetValue("Content-Length", out length) || !int.TryParse(length, out size) ||
+            size <= 0 || size < initial.Length) { WriteError(ns, 400, "Bad Request"); return null; }
+        if (size > limit) { WriteError(ns, 413, "Too Large"); return null; }
+        byte[] data = new byte[size];
+        initial.CopyTo(data, 0);
+        for (int offset = initial.Length; offset < size;) {
+            int n = ns.Read(data, offset, size - offset);
+            if (n == 0) return null;
+            offset += n;
+        }
+        return data;
     }
 
     // Короткое сообщение [id,x,y] или [id] передаётся отдельно от снимков карты.
     static void UpdatePointer(NetworkStream ns, Room room, string data) {
         var match = System.Text.RegularExpressions.Regex.Match(data,
-            @"\A\[""([a-f0-9]{16})""(,(?:0|[1-9][0-9]{0,5}),(?:0|[1-9][0-9]{0,5}))?\]\z");
+            @"\A\[""([a-f0-9]{16})""(,(?:0|[1-9][0-9]{0,5}),(?:0|[1-9][0-9]{0,5})(?:,(?:0|[1-9][0-9]{0,5}))?)?\]\z");
         if (!match.Success) { WriteError(ns, 400, "Bad Request"); return; }
         string id = match.Groups[1].Value;
         lock (room) {
@@ -193,6 +222,7 @@ partial class BerestaLauncher {
         try {
             Send(ns, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n" +
                      "Cache-Control: no-store\r\nConnection: close\r\n\r\n");
+            if (room.Meta != null && member == null) Send(ns, "event: project\ndata: " + room.Meta + "\n\n");
             int revision = -1, version = -1, pointerVersion = -1;
             var heartbeat = DateTime.UtcNow;
             for (;;) {
@@ -255,7 +285,7 @@ partial class BerestaLauncher {
 
     static bool ValidMap(XElement root) {
         var ids = new HashSet<long>();
-        if (!Is(root.Element("session"), "string") || !Number(root.Element("revision"))) return false;
+
         foreach (string group in new[] { "markers", "shapes" }) {
             var list = root.Element(group);
             if (!Is(list, "array")) return false;
@@ -279,29 +309,42 @@ partial class BerestaLauncher {
         return true;
     }
 
+    static bool ValidSheets(XElement sheets, int count) {
+        return Is(sheets, "array") && sheets.Elements().Count() == count && sheets.Elements().All(ValidMap);
+    }
+
+    static XElement ReadJson(byte[] data) {
+        var quotas = new XmlDictionaryReaderQuotas {
+            MaxDepth = 16, MaxStringContentLength = 16777216, MaxArrayLength = 16777216
+        };
+        using (var reader = JsonReaderWriterFactory.CreateJsonReader(data, quotas))
+            return XDocument.Load(reader, LoadOptions.PreserveWhitespace).Root;
+    }
+
+    static string WriteJson(XElement root) {
+        using (var output = new MemoryStream()) {
+            using (var writer = JsonReaderWriterFactory.CreateJsonWriter(output))
+                root.WriteTo(writer);
+            return Encoding.UTF8.GetString(output.ToArray());
+        }
+    }
+
     static void UpdateMap(NetworkStream ns, Room room, byte[] data) {
         int revision;
         string session, next;
         try {
-            // Штатный JSON-кодек .NET Framework. Сохраняем также стили и
-            // дополнительные поля объектов, не загружая типы из входных данных.
-            var quotas = new XmlDictionaryReaderQuotas {
-                MaxDepth = 16, MaxStringContentLength = 2097152, MaxArrayLength = 2097152
-            };
-            XElement root;
-            using (var reader = JsonReaderWriterFactory.CreateJsonReader(data, quotas))
-                root = XDocument.Load(reader).Root;
-            if (!ValidMap(root)) throw new FormatException();
+            var root = ReadJson(data);
+            if (!Is(root.Element("session"), "string") || !Number(root.Element("revision")) ||
+                !(room.PageCount > 0 ? ValidSheets(root.Element("sheets"), room.PageCount) : ValidMap(root)))
+                throw new FormatException();
             session = (string)root.Element("session");
             revision = (int)root.Element("revision");
             root.Element("revision").Value = checked(revision + 1).ToString(CultureInfo.InvariantCulture);
             var clean = new XElement("root", new XAttribute("type", "object"),
-                root.Element("session"), root.Element("revision"), root.Element("markers"), root.Element("shapes"));
-            using (var output = new MemoryStream()) {
-                using (var writer = JsonReaderWriterFactory.CreateJsonWriter(output))
-                    clean.WriteTo(writer);
-                next = Encoding.UTF8.GetString(output.ToArray());
-            }
+                root.Element("session"), root.Element("revision"));
+            if (room.PageCount > 0) clean.Add(root.Element("sheets"));
+            else clean.Add(root.Element("markers"), root.Element("shapes"));
+            next = WriteJson(clean);
         } catch (Exception) {
             WriteError(ns, 400, "Bad Request"); return;
         }
