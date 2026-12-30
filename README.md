@@ -29,13 +29,23 @@
 | [Beresta.Domain](src/Beresta.Domain) | Правила версий карты, участие в комнате, распределение цветов и указки. Не зависит от остальных проектов и ASP.NET Core. |
 | [Beresta.Application](src/Beresta.Application) | Сценарии создания и изменения комнаты, проверка данных карты, поток изменений и интерфейс `IRoomRepository`. Зависит от Domain. |
 | [Beresta.Infrastructure](src/Beresta.Infrastructure) | Реализация репозитория в памяти и выбор IPv4. Реализует контракт Application. |
-| [Beresta.API](src/Beresta.API) | Запуск Kestrel, регистрация зависимостей, HTTP-маршруты, SSE и раздача файлов. |
+| [Beresta.API](src/Beresta.API) | Запуск Kestrel, регистрация зависимостей, контроллеры ASP.NET Core MVC, SSE и раздача файлов. |
 
 Оба слушателя Kestrel (локальный и сетевой) используют один экземпляр
 `InMemoryRoomRepository`. Код HTTP и формат событий изолированы в API.
 Клиент из `app/` и протокол
 HTTP + SSE общие с прежними серверами. Сессии живут в памяти процесса.
 На этапе миграции корневой `beresta.exe` остаётся сборкой .NET Framework.
+
+### Контроллеры MVC
+
+Маршруты задаются атрибутами в [Controllers](src/Beresta.API/Controllers).
+`HomeController` отдаёт одну страницу `app/index.html` для `/` и `/shared`.
+Интерфейс остаётся на HTML и Canvas, поэтому Razor для запуска не требуется.
+`RoomsController` отвечает за создание и проверку комнат и публикацию проектов.
+`MapController` принимает правки и открывает поток событий через
+[RoomStreamResult](src/Beresta.API/Results/RoomStreamResult.cs).
+Проверку версий и обработку данных выполняют слои Application и Domain.
 
 ### Запуск из исходников
 

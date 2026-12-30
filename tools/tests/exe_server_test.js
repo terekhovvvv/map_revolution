@@ -13,10 +13,15 @@ const PORT = 7149;
 const BASE = `http://127.0.0.1:${PORT}`;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-// GET с полным вычитыванием тела (иначе сокет не освобождается)
-function get(urlPath) {
+// Запрос с полным вычитыванием тела (иначе сокет не освобождается)
+function request(urlPath, body) {
   return new Promise((resolve, reject) => {
-    const req = http.get(BASE + urlPath, { agent: false }, res => {
+    const options = { agent: false };
+    if (body !== undefined) {
+      options.method = 'POST';
+      options.headers = { Origin: BASE, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) };
+    }
+    const req = http.request(BASE + urlPath, options, res => {
       const chunks = [];
       res.on('data', c => chunks.push(c));
       res.on('end', () => resolve({
@@ -27,9 +32,13 @@ function get(urlPath) {
       res.on('error', reject);
     });
     req.on('error', reject);
+    req.end(body);
     req.setTimeout(10000, () => { req.destroy(new Error('таймаут запроса')); });
   });
 }
+
+const get = urlPath => request(urlPath);
+const post = (urlPath, body = '') => request(urlPath, body);
 
 async function main() {
   const exe = require('./start_launcher')(PORT, 'ignore');
@@ -53,6 +62,22 @@ async function main() {
     check('Content-Type text/html', (r.headers['content-type'] || '').includes('text/html'));
     check('Cache-Control: no-store для html', r.headers['cache-control'] === 'no-store');
     check('это наша разметка', r.body.toString('utf8').includes('БЕРЕСТА'));
+
+    const shared = await get('/shared?room=123456');
+    check('Оба режима открывают одну страницу', shared.status === 200 && shared.body.equals(r.body));
+    const created = await post('/api/rooms');
+    check('Создание комнаты — 201', created.status === 201);
+    const { code, session } = JSON.parse(created.body);
+    check('Вход по коду — 204', (await get('/api/rooms/' + code)).status === 204);
+    const url = '/api/map/' + code;
+    check('Некорректный JSON — 400', (await post(url, '{')).status === 400);
+    const update = JSON.stringify({ session, revision: 0, markers: [], shapes: [] });
+    const saved = await post(url, update);
+    check('Сохранение возвращает номер версии', saved.status === 200 && JSON.parse(saved.body).revision === 1);
+    const conflict = await post(url, update);
+    const current = JSON.parse(conflict.body);
+    check('Конфликт — 409 со снимком карты', conflict.status === 409 &&
+      current.session === session && current.revision === 1 && Array.isArray(current.markers));
 
     // JS — no-store
     r = await get('/js/main.js');

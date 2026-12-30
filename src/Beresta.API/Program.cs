@@ -87,6 +87,12 @@ WebApplication CreateServer(IPAddress address)
         options.Limits.MaxRequestBodySize = MapData.ProjectLimit;
         options.AddServerHeader = false;
     });
+    builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
+    {
+        // Сохраняем пустые ответы 4xx прежнего протокола. При 409 передаём снимок.
+        options.SuppressMapClientErrors = true;
+        options.InvalidModelStateResponseFactory = _ => new Microsoft.AspNetCore.Mvc.BadRequestResult();
+    });
     builder.Services.AddSingleton(TimeProvider.System);
     builder.Services.AddSingleton<IRoomRepository>(rooms);
     builder.Services.AddSingleton<RoomService>();
@@ -94,8 +100,6 @@ WebApplication CreateServer(IPAddress address)
     var app = builder.Build();
     app.Use(async (context, next) =>
     {
-        if (context.Request.Path.Value is "/" or "/shared")
-            context.Request.Path = "/index.html";
         if (context.Request.Path.StartsWithSegments("/api"))
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -117,7 +121,7 @@ WebApplication CreateServer(IPAddress address)
                 file.Context.Response.Headers.CacheControl = "no-store";
         }
     });
-    app.MapRoomEndpoints();
+    app.MapControllers();
     return app;
 }
 
