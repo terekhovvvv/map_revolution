@@ -91,14 +91,15 @@ function bindNetworkMenu() {
         return;
       }
       if (!res.ok) throw Error();
-      if (!code) code = (await res.json()).code;
+      const room = code ? { code } : await res.json();
+      code = room.code;
       if (!format.test(code)) throw Error();
-      window.history.replaceState(null, '', '/shared?room=' + code);
+      window.history.replaceState({ address: room.address }, '', '/shared?room=' + code);
       App.markers.shared = true;
       renderPageTabs();
       connectSharedMap(code);
     } catch {
-      message.textContent = 'Сеть недоступна. Откройте адрес сервера БЕРЕСТЫ на Node.js. В beresta.exe доступна одиночная работа.';
+      message.textContent = 'Не удалось связаться с сервером. Запустите beresta.exe или откройте ссылку организатора.';
     } finally {
       if (!App.markers.shared) buttons.forEach(b => b.disabled = false);
     }
@@ -110,12 +111,13 @@ function showInvitation(code) {
   $('invite').classList.remove('hidden');
   $('inviteTitle').textContent = code ? 'Код сессии · ' + code : 'Общая карта без кода';
   const link = $('roomLink');
-  link.value = location.href;
+  const address = window.history.state?.address || location.origin;
+  link.value = address + location.pathname + location.search;
   link.onclick = () => link.select();
-  const local = ['localhost', '127.0.0.1', '0.0.0.0', '[::1]'].includes(location.hostname);
+  const local = ['localhost', '127.0.0.1', '0.0.0.0', '[::1]'].includes(new URL(link.value).hostname);
   $('inviteHint').textContent = local
-    ? 'Это локальный адрес. Для других компьютеров запустите сервер с --host и откройте его по сетевому IP.'
-    : 'Передайте участникам ссылку или код для входа на этом сервере.';
+    ? 'Ссылка работает только на этом компьютере. Проверьте подключение к сети и создайте сессию заново.'
+    : 'Передайте ссылку участникам или попросите их открыть ' + address + '/ и ввести код.';
   $('copyLink').onclick = async () => {
     link.select();
     try {

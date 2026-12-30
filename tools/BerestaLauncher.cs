@@ -1,5 +1,5 @@
 // BerestaLauncher.cs — автономный лаунчер БЕРЕСТА: сам является
-// статическим веб-сервером (TcpListener, без http.sys → не нужны
+// веб-сервером с сетевыми сессиями (TcpListener, без http.sys → не нужны
 // права администратора) и открывает приложение в браузере.
 // Node.js НЕ нужен: exe полностью самодостаточен, работает на любом
 // Windows со встроенным .NET Framework 4.x — ничего скачивать не надо.
@@ -10,7 +10,7 @@
 //
 // Сборка (из корня проекта):
 //   C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe -nologo ^
-//     -target:exe -win32icon:tools\emblem.ico -out:beresta.exe tools\BerestaLauncher.cs
+//     -target:exe -win32icon:tools\emblem.ico -out:beresta.exe -r:System.Runtime.Serialization.dll tools\BerestaLauncher.cs tools\BerestaNetwork.cs
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -20,7 +20,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 
-class BerestaLauncher {
+partial class BerestaLauncher {
     static string root;
 
     static readonly Dictionary<string, string> Mime =
@@ -46,8 +46,10 @@ class BerestaLauncher {
         int port = 7100;
         string host = "127.0.0.1";
         bool openBrowser = true;
+        autoLan = true;
         for (int i = 0; i < args.Length; i++) {
             string a = args[i];
+            if (a == "--host" || a.StartsWith("--host=")) autoLan = false;
             if (a == "--port" || a == "-p") { if (i + 1 < args.Length) int.TryParse(args[++i], out port); }
             else if (a.StartsWith("--port=")) int.TryParse(a.Substring(7), out port);
             else if (a == "--host") { if (i + 1 < args.Length) host = args[++i]; }
@@ -55,6 +57,7 @@ class BerestaLauncher {
             else if (a == "--no-browser") openBrowser = false;
         }
         if (port <= 0 || port > 65535) port = 7100;
+        serverPort = port;
         string url = "http://" + host + ":" + port + "/";
 
         Console.WriteLine();
@@ -90,6 +93,11 @@ class BerestaLauncher {
             t.Start();
         }
 
+        AcceptClients(listener);
+        return 0;
+    }
+
+    static void AcceptClients(TcpListener listener) {
         // Главный цикл: каждое соединение — в своём потоке
         // (браузер запрашивает файлы параллельно)
         for (;;) {
@@ -100,7 +108,6 @@ class BerestaLauncher {
             th.IsBackground = true;
             th.Start();
         }
-        return 0;
     }
 
     static void TryOpenBrowser(string url) {
@@ -109,7 +116,7 @@ class BerestaLauncher {
         } catch { /* браузер не открылся — не страшно, адрес на экране */ }
     }
 
-    /// <summary>Обслужить одно соединение: GET → файл из корня проекта.</summary>
+    /// <summary>Обслужить одно соединение: файл приложения или API сессии.</summary>
     static void Handle(TcpClient client) {
         try {
             using (client) {
@@ -117,16 +124,23 @@ class BerestaLauncher {
                 client.SendTimeout = 60000;
                 NetworkStream ns = client.GetStream();
 
-                string head = ReadHead(ns);
+                byte[] initial;
+                string head = ReadHead(ns, out initial);
                 if (head == null) return;
                 string line = head.Split(new[] { "\r\n" }, StringSplitOptions.None)[0];
                 string[] parts = line.Split(' ');
-                if (parts.Length < 2 || parts[0] != "GET") { Fail(client, ns, 405, "Method Not Allowed"); return; }
+                if (parts.Length < 2) { Fail(client, ns, 405, "Method Not Allowed"); return; }
 
                 string urlPath = parts[1].Split('?')[0];
                 try { urlPath = Uri.UnescapeDataString(urlPath); }
                 catch { Fail(client, ns, 400, "Bad Request"); return; }
-                if (urlPath == "/") urlPath = "/index.html";
+                if (urlPath.StartsWith("/api/", StringComparison.Ordinal)) {
+                    NetworkApi(client, ns, parts[0], urlPath, head, initial);
+                    GracefulClose(client, ns);
+                    return;
+                }
+                if (parts[0] != "GET") { Fail(client, ns, 405, "Method Not Allowed"); return; }
+                if (urlPath == "/" || urlPath == "/shared") urlPath = "/index.html";
 
                 // Защита от выхода за пределы корня (path traversal);
                 // разделитель на конце — чтобы «..\app2\...» не проходил проверку
@@ -174,7 +188,8 @@ class BerestaLauncher {
     }
 
     /// <summary>Прочитать заголовок запроса до пустой строки (лимит 16 КБ).</summary>
-    static string ReadHead(NetworkStream ns) {
+    static string ReadHead(NetworkStream ns, out byte[] initial) {
+        initial = null;
         List<byte> buf = new List<byte>(2048);
         byte[] tmp = new byte[2048];
         while (buf.Count < 16384) {
@@ -185,7 +200,11 @@ class BerestaLauncher {
             for (int i = 0; i < n; i++) buf.Add(tmp[i]);
             string s = Encoding.ASCII.GetString(buf.ToArray());
             int idx = s.IndexOf("\r\n\r\n", StringComparison.Ordinal);
-            if (idx >= 0) return s.Substring(0, idx);
+            if (idx >= 0) {
+                // В первом пакете после заголовков уже может быть часть JSON.
+                initial = buf.GetRange(idx + 4, buf.Count - idx - 4).ToArray();
+                return s.Substring(0, idx);
+            }
         }
         return null;
     }

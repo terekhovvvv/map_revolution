@@ -1,17 +1,15 @@
 // exe_server_test.js — проверка автономного beresta.exe:
-// сам является статическим сервером (без Node.js).
+// сам является сервером (без Node.js).
 // Гоняет HTTP-запросы: отдача файлов, MIME, no-store, 404, защита
 // от path traversal. Запуск: node tools/tests/exe_server_test.js
 //
 // ВАЖНО: используем классический http, а не fetch — у undici (fetch в Node)
 // есть известный краш «assert(!this.paused)», когда сервер закрывает
 // соединение сразу после ответа (Connection: close), а тело большое.
-const { spawn } = require('child_process');
 const path = require('path');
 const http = require('http');
 
 const PORT = 7149;
-const EXE = path.join(__dirname, '..', '..', 'beresta.exe');
 const BASE = `http://127.0.0.1:${PORT}`;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -34,7 +32,7 @@ function get(urlPath) {
 }
 
 async function main() {
-  const exe = spawn(EXE, ['--port', String(PORT), '--no-browser'], { stdio: 'ignore' });
+  const exe = require('./start_launcher')(PORT, 'ignore');
   try {
     // ждём поднятия сервера
     let up = false;

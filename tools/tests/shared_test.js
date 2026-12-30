@@ -19,16 +19,21 @@ async function until(test, name) {
 
 async function main() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'beresta-test-'));
-  const server = spawn(process.execPath, ['tools/server.js', '--port', '7159']);
+  const server = process.argv.includes('--exe')
+    ? require('./start_launcher')(7159, ['ignore', 'pipe', 'inherit'])
+    : spawn(process.execPath, ['tools/server.js', '--port', '7159']);
   const browser = spawn(chrome, ['--headless', '--no-first-run', '--disable-background-timer-throttling',
     '--remote-debugging-port=0', '--user-data-dir=' + dir, 'about:blank'], { stdio: 'ignore' });
   try {
-    await once(server.stdout, 'data');
+    await until(async () => {
+      try { return (await fetch('http://127.0.0.1:7159/')).ok; }
+      catch { return false; }
+    }, 'Запуск сервера');
     const file = path.join(dir, 'DevToolsActivePort');
     await until(() => fs.existsSync(file), 'Запуск Chrome');
     const port = fs.readFileSync(file, 'utf8').split('\n')[0];
     async function tab(route = '/shared') {
-      const url = 'http://127.0.0.1:7159' + route;
+      const url = new URL(route, 'http://127.0.0.1:7159').href;
       const res = await fetch('http://127.0.0.1:' + port + '/json/new?' + url, { method: 'PUT' });
       const ws = new WebSocket((await res.json()).webSocketDebuggerUrl);
       await once(ws, 'open');
@@ -114,8 +119,15 @@ async function main() {
     await until(() => guest("App.markers.shared && !$('btnStart').disabled"), 'Вход по коду');
     await guest("$('btnStart').click(); $('btnHelpClose').click(); App.markers.add('text','red',1,2,'Группа')");
     await until(() => solo("App.markers.markers[0]?.label === 'Группа'"), 'Правки участника');
-    const viaLink = await tab('/shared?room=' + code);
+    const invitation = new URL(await solo("$('roomLink').value"));
+    if (invitation.searchParams.get('room') !== code) throw Error('Код в ссылке');
+    if (process.env.TEST_LAN && invitation.hostname === '127.0.0.1') throw Error('Нет сетевого адреса');
+    const viaLink = await tab(invitation.href);
     await until(() => viaLink("App.markers.markers[0]?.label === 'Группа'"), 'Вход по ссылке');
+    await viaLink("App.markers.markers[0].label = 'Длинная подпись '.repeat(400)");
+    await until(() => guest("App.markers.markers[0]?.label === 'Длинная подпись '.repeat(400)"), 'Обратная передача большого JSON');
+    await viaLink("App.markers.markers[0].label = 'Группа'");
+    await until(() => solo("App.markers.markers[0]?.label === 'Группа'"), 'Правка через приглашение');
     const other = await tab('/');
     if (await create(other) === code) throw Error('Код повторился');
     await other("App.markers.add('text','red',1,2,'Отдельно')");
