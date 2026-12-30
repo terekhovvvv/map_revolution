@@ -3,6 +3,7 @@
  * Поддерживает аргументы: --port <n> / -p <n> / --port=<n>, --host <h> / --host=<h>
  * Это нужно, чтобы внешний раннер мог передать свой порт через CLI.
  */
+const shared = require('./shared');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -38,7 +39,11 @@ const ROOT_PREFIX = ROOT + path.sep;
 
 const server = http.createServer((req, res) => {
   // Отрезаем query-string и защищаемся от выхода за пределы корня (path traversal)
-  let urlPath = decodeURIComponent(req.url.split('?')[0]);
+  let urlPath;
+  try { urlPath = decodeURIComponent(req.url.split('?')[0]); }
+  catch { return res.writeHead(400).end(); }
+  if (urlPath.startsWith('/api/')) return shared(req, res, urlPath);
+  if (urlPath === '/shared') urlPath = '/index.html';
   if (urlPath === '/') urlPath = '/index.html';
   const filePath = path.normalize(path.join(ROOT, urlPath));
   if (!filePath.startsWith(ROOT_PREFIX)) {
@@ -59,5 +64,6 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(port, host, () => {
+  console.log(`Общая карта: http://${host}:${port}/shared`);
   console.log(`БЕРЕСТА dev-server: http://${host}:${port}/`);
 });

@@ -287,22 +287,28 @@ class MarkerStore {
     }
   }
 
+  allocateId() {
+    if (!this.shared) return this._nextId++;
+    const [hi, lo] = crypto.getRandomValues(new Uint32Array(2));
+    return (hi & 0xfffff) * 4294967296 + lo + 1;
+  }
+
   add(type, color, X, Y, label = '') {
-    const m = { id: this._nextId++, type, color, X, Y, label };
+    const m = { id: this.allocateId(), type, color, X, Y, label };
     this.markers.push(m);
     return m;
   }
 
   /** Добавить фигуру по двум углам рамки (координаты сетки). */
   addShape(shape, color, X1, Y1, X2, Y2, label = '') {
-    const s = { id: this._nextId++, shape, color, X1, Y1, X2, Y2, label };
+    const s = { id: this.allocateId(), shape, color, X1, Y1, X2, Y2, label };
     this.shapes.push(s);
     return s;
   }
 
   /** Добавить ломаную «карандаш» (массив точек сетки {X,Y}). */
   addPencil(color, pts, label = '') {
-    const s = { id: this._nextId++, shape: 'pencil', color,
+    const s = { id: this.allocateId(), shape: 'pencil', color,
       pts: pts.map(p => ({ X: p.X, Y: p.Y })), label };
     this.shapes.push(s);
     return s;

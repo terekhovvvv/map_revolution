@@ -146,6 +146,7 @@ function requestRender() {
 
 function render() {
   const { ctx, vp, cal } = App;
+  App.updatePointers?.();
   const dpr = vp.dpr;
 
   // Фон «рабочего стола» — прозрачный: сквозь канву виден
@@ -613,14 +614,14 @@ function renderPageTabs() {
   for (const p of App.pages) {
     const tab = document.createElement('div');
     tab.className = 'ptab' + (p.id === App.activePageId ? ' active' : '');
-    tab.title = `${p.name}\nКлик — переключить · двойной клик — переименовать`;
+    tab.title = App.markers.shared ? p.name : `${p.name}\nКлик — переключить · двойной клик — переименовать`;
     const icon = document.createElement('span');
     icon.textContent = p.kind === 'map' ? '🗺 ' : '▢ ';
     const label = document.createElement('span');
     label.textContent = p.name;
     tab.appendChild(icon);
     tab.appendChild(label);
-    if (App.pages.length > 1) {
+    if (!App.markers.shared && App.pages.length > 1) {
       const x = document.createElement('button');
       x.className = 'ptab-x';
       x.textContent = '×';
@@ -629,12 +630,13 @@ function renderPageTabs() {
       tab.appendChild(x);
     }
     tab.addEventListener('click', () => switchPage(p.id));
-    tab.addEventListener('dblclick', () => {
+    if (!App.markers.shared) tab.addEventListener('dblclick', () => {
       const name = prompt('Новое название страницы:', p.name);
       if (name !== null && name.trim()) { p.name = name.trim(); renderPageTabs(); }
     });
     box.appendChild(tab);
   }
+  if (App.markers.shared) return;
   const add = document.createElement('button');
   add.className = 'ptab-add';
   add.textContent = '+';
@@ -783,6 +785,9 @@ function drawBlankSheet(ctx) {
 function setMode(mode) {
   App.mode = mode;
   App.drawingShape = null; // незавершённая протяжка отменяется при смене режима
+  $('btnPointer').classList.toggle('active', mode === 'pointer');
+  $('btnPointer').setAttribute('aria-pressed', String(mode === 'pointer'));
+  App.canvas.classList.toggle('pointing', mode === 'pointer');
   $('btnPan').classList.toggle('active', mode === 'pan');
   $('btnRuler').classList.toggle('active', mode === 'ruler');
   $('btnMarker').classList.toggle('active', mode === 'marker');
@@ -896,7 +901,7 @@ function bindEvents() {
       }
     }
     // Панорамирование: ЛКМ в режиме обзора или СКМ в любом режиме
-    if (e.button === 1 || (e.button === 0 && App.mode === 'pan')) {
+    if (e.button === 1 || (e.button === 0 && (App.mode === 'pan' || App.mode === 'pointer'))) {
       drag = { startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false };
       cv.classList.add('dragging');
       cv.setPointerCapture(e.pointerId);
@@ -1223,6 +1228,7 @@ function bindEvents() {
 
   // Двойной клик — завершить линейку / открыть карточку объекта
   cv.addEventListener('dblclick', e => {
+    if (App.mode === 'pointer') return;
     if (App.mode === 'ruler') {
       e.preventDefault();
       // клики, породившие dblclick, продублировали последнюю точку — убираем
@@ -1254,6 +1260,7 @@ function bindEvents() {
   cv.addEventListener('contextmenu', e => {
     e.preventDefault();
     hideLockPop();
+    if (App.mode === 'pointer') { setMode('pan'); return; }
     if (App.mode === 'ruler') {
       // ПКМ завершает замер — и сразу обзор, чтобы двигать карту
       finishRuler();
@@ -1328,7 +1335,7 @@ function bindEvents() {
       else if (App.mode === 'ruler') { finishRuler(); setMode('pan'); }
       else if (App.dragObj) { App.dragObj = null; requestRender(); }
       else if (App.eraserBox) { App.eraserBox = null; requestRender(); }
-      else if (App.mode === 'eraser') setMode('pan');
+      else if (App.mode === 'eraser' || App.mode === 'pointer') setMode('pan');
       // липкий карандаш: Esc снимает инструмент (если не открыта карточка)
       else if (App.shapeType === 'pencil' &&
                $('markerPop').classList.contains('hidden')) clearToolSelection();
@@ -1588,7 +1595,7 @@ function buildSymbolPalette() {
     title.textContent = gname;
     const grid = document.createElement('div');
     grid.className = 'symbol-palette';
-    for (const s of syms) grid.appendChild(buildSymbolButton(s));
+    for (const s of syms) grid.appendChild(buildSymbolButton(s, !App.markers.shared));
     sec.append(title, grid);
     box.appendChild(sec);
   }
@@ -1852,11 +1859,12 @@ function hideMarkerPop() {
 const UI_BASE_W = 1820; // ширина окна, на которой всё влезает при масштабе 1
 const UI_ZOOMED = ['toolbar', 'searchPanel', 'searchResults', 'markerPanel',
   'statusbar', 'pageTabs', 'pageAddMenu', 'markerPop', 'lockPop',
-  'envMenu', 'textMenu', 'toast', 'tourOverlay', 'helpModal', 'mainMenu'];
+  'envMenu', 'textMenu', 'toast', 'tourOverlay', 'helpModal'];
 
 function applyUiScale() {
   const s = Math.min(1, window.innerWidth / UI_BASE_W);
   App.uiScale = s;
+  $('roomPanel').style.zoom = String(Math.max(0.78, s));
   for (const id of UI_ZOOMED) {
     const el = $(id);
     if (el) el.style.zoom = s === 1 ? '' : String(s);
@@ -1911,15 +1919,18 @@ function bindMenuUI() {
     const saved = localStorage.getItem('beresta_student');
     if (saved) $('studentName').value = saved;
   } catch { /* приватный режим */ }
-  // «Приступить к работе» → фамилия в шапку листа → инструкция → «Продолжить»
+  // Старт → фамилия в шапку листа → инструкция → «Продолжить»
   $('btnStart').addEventListener('click', () => {
     applyStudentName();
     $('mainMenu').classList.add('hidden');
     $('helpModal').classList.remove('hidden');
   });
-  // Enter в поле фамилии = «Приступить к работе»
+  // Enter в поле фамилии запускает выбранный режим
   $('studentName').addEventListener('keydown', e => {
-    if (e.key === 'Enter') $('btnStart').click();
+    if (e.key === 'Enter') {
+      if (!$('roomForm').classList.contains('hidden')) $('roomCode').focus();
+      else $('btnStart').click();
+    }
   });
   $('btnHelpClose').addEventListener('click', () => $('helpModal').classList.add('hidden'));
   // Кнопка «❓ Справка» в тулбаре открывает ту же инструкцию
@@ -2152,7 +2163,7 @@ function bindMarkerUI() {
   $('btnClearMarkers').addEventListener('click', () => {
     const total = App.markers.markers.length + App.markers.shapes.length;
     if (total === 0) return;
-    if (confirm(`Удалить все знаки и фигуры (${total} шт.)?`)) {
+    if (confirm(`${App.markers.shared ? "На общей карте у всех участников! " : ""}Удалить все знаки и фигуры (${total} шт.)?`)) {
       History.push();
       App.markers.clear();
       hideMarkerPop();
@@ -2629,6 +2640,7 @@ function init() {
   App.cal = new Calibration();
   App.ruler = new Ruler(App.cal, App.vp);
   App.markers = new MarkerStore(App.cal, App.vp);
+  App.markers.shared = location.pathname === "/shared";
 
   // Кнопки панели инструментов
   $('btnPan').addEventListener('click', () => setMode('pan'));
@@ -2766,3 +2778,4 @@ function init() {
 }
 
 init();
+bindNetworkMenu();

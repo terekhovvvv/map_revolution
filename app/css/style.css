@@ -678,3 +678,98 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
    main.js) — тулбар и поиск ВСЕГДА помещаются в одну строку,
    ручной масштаб браузера не нужен. Канвас карты не масштабируется.
    ═══════════════════════════════════════════════════════════════ */
+
+/* Сетевое меню */
+#mainMenu { overflow: auto; padding: 16px; align-items: flex-start; }
+#mainMenu .menu-card {
+  margin: auto;
+  width: min(540px, 100%);
+  padding: clamp(18px, 4vh, 42px) clamp(14px, 4vw, 46px);
+  gap: clamp(10px, 1.8vh, 18px);
+  text-align: center;
+}
+#mainMenu #menuEmblem { width: clamp(76px, 18vh, 160px); }
+#mainMenu .menu-title { font-size: clamp(26px, 6vw, 42px); }
+#mainMenu .menu-sub { font-size: clamp(12px, 2vw, 15px); margin-bottom: 6px; }
+#networkMenu, #invite {
+  width: 100%; border-top: 1px solid rgba(212,175,55,.32);
+  padding-top: 14px; display: grid; gap: 12px;
+}
+.net-heading, #inviteTitle, #invite a { color: var(--gold-soft); }
+.net-heading { font: 13px var(--font-head); letter-spacing: .14em; text-transform: uppercase; }
+#netActions, #roomForm, #inviteLink { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+#netActions button { flex: 1; padding: 12px; }
+#roomCode { width: 145px; text-align: center; font-variant-numeric: tabular-nums; }
+#roomLink { min-width: 140px; flex: 1; }
+#netMessage, #inviteHint { font-size: 14px; line-height: 1.4; color: var(--muted); }
+#netMessage:empty { display: none; }
+#inviteTitle { font-size: 19px; font-weight: 600; letter-spacing: .06em; }
+#invite a { font-size: 14px; }
+
+@media (max-height: 640px) {
+  #mainMenu .menu-card { gap: 8px; padding-block: 14px; }
+  #mainMenu #menuEmblem { width: 58px; }
+  #mainMenu .menu-title { font-size: 30px; }
+  #mainMenu .menu-sub { font-size: 12px; margin: 0; }
+  #mainMenu .menu-name { margin: 0; }
+  #mainMenu #btnStart { padding-block: 10px; }
+  #networkMenu, #invite { padding-top: 8px; gap: 8px; }
+}
+
+/* Сессия под полем поиска */
+#roomPanel {
+  top: 88px; right: 16px; width: min(260px, 85vw);
+  padding: 8px; max-height: calc(100vh - 166px); overflow: auto;
+}
+#roomPanel button { width: 100%; }
+#roomToggle {
+  display: flex; align-items: center; gap: 10px;
+  background: transparent; border: 0; color: var(--gold-soft);
+  font-size: 15px; font-variant-numeric: tabular-nums;
+}
+#roomToggle:hover { background: rgba(196,186,130,.12); }
+#roomToggle::after { content: '▴'; }
+#roomToggle[aria-expanded="false"]::after { content: '▾'; }
+#roomTotal { margin-left: auto; font-size: 13px; color: #b6d790; }
+.room-heading { margin: 10px 9px 5px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .14em; }
+#roomMembers { list-style: none; padding: 0; margin: 0 0 8px; max-height: 32vh; overflow-y: auto; }
+#roomMembers li { display: flex; align-items: center; gap: 10px; padding: 6px 9px; font-size: 14px; overflow-wrap: anywhere; }
+#roomMembers li::before { content: ''; flex: 0 0 10px; height: 10px; border-radius: 50%; background: var(--member-color); }
+#roomMembers strong { margin-left: auto; color: var(--gold-soft); font-size: 12px; }
+#roomLeave { margin-top: 6px; }
+
+#btnPointer { margin: 4px 0; }
+#map.pointing { cursor: crosshair; }
+.map-pointer {
+  position: fixed; top: 0; left: 0; z-index: 5; pointer-events: none;
+  color: var(--member-color); filter: drop-shadow(0 1px 2px #13180d);
+}
+.map-pointer::before, .map-pointer::after {
+  content: ''; display: block; width: 17px; height: 20px;
+  background: #171b11;
+  clip-path: polygon(0 0, 100% 58%, 57% 62%, 75% 91%, 57% 100%, 38% 69%, 10% 96%);
+}
+.map-pointer::after {
+  position: absolute; inset: 0; background: currentColor;
+  transform: scale(.79); transform-origin: 40% 54%;
+}
+.map-pointer span {
+  position: absolute; left: 15px; top: 16px; width: max-content;
+  max-width: 175px; overflow-wrap: anywhere; padding: 3px 7px;
+  border-radius: 3px 7px 7px; font-size: 11px; font-weight: 700;
+  color: #f6f2df; background: rgba(22, 26, 15, .9);
+  border-left: 3px solid var(--member-color);
+}
+.map-pointer.left span { left: auto; right: 20px; }
+.map-pointer.above span { top: auto; bottom: 24px; }
+
+#shareDialog {
+  margin: auto; width: min(440px, 94vw); padding: 24px;
+  color: var(--text); background: #1d2316; border: 1px solid var(--panel-border);
+  border-radius: 16px; box-shadow: 0 16px 55px #0008;
+}
+#shareDialog::backdrop { background: #0c10099e; }
+#shareTitle { margin: 0; color: var(--gold-soft); font: 600 21px var(--font-head); }
+#shareMessage { margin: 16px 0; line-height: 1.5; }
+#shareUrl { width: 100%; margin-bottom: 18px; }
+#shareDialog div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }

@@ -33,11 +33,22 @@
 
 <!-- Выпадающее меню «Обстановка» -->
 <div id="envMenu" class="panel tb-menu hidden">
+  <button id="shareProject">Поделиться картой</button>
   <button id="btnExportMarkers">💾 Сохранить</button>
   <button id="btnImportMarkers">📂 Загрузить</button>
   <button id="btnExportPng">🖼 Экспорт PNG</button>
   <button id="btnClearMarkers" class="danger">🗑 Удалить все знаки</button>
 </div>
+
+<dialog id="shareDialog" aria-labelledby="shareTitle">
+  <h2 id="shareTitle">Поделиться картой</h2>
+  <p id="shareMessage" role="status"></p>
+  <input id="shareUrl" class="hidden" type="text" readonly aria-label="Ссылка на карту">
+  <div>
+    <button id="shareClose">Отмена</button>
+    <button id="shareConfirm" class="primary">Создать сессию</button>
+  </div>
+</dialog>
 
 <!-- Выпадающее меню «Подписи»: круглые галочки -->
 <div id="textMenu" class="panel tb-menu hidden">
@@ -110,6 +121,18 @@
 </div>
 
 <!-- ═══════════ Строка состояния (низ экрана) ═══════════ -->
+<aside id="roomPanel" class="panel hidden" aria-label="Сетевая сессия">
+  <button id="roomToggle" aria-expanded="true" aria-controls="roomBody">
+    <span id="roomTitle"></span><span id="roomTotal"></span>
+  </button>
+  <button id="btnPointer" aria-pressed="false" title="Показывать участникам курсор с вашим именем. Esc — выключить">➤ Указка</button>
+  <div id="roomBody">
+    <div class="room-heading">Участники</div>
+    <ul id="roomMembers" aria-live="polite"></ul>
+    <button id="roomCopy">Скопировать ссылку</button>
+    <button id="roomLeave" class="danger">Покинуть сессию</button>
+  </div>
+</aside>
 <div id="statusbar" class="panel">
   <span id="stCoords">X: — — —  |  Y: — — —</span>
   <span id="stSquare">Квадрат: —</span>
@@ -188,7 +211,30 @@
       <input type="text" id="studentName" placeholder="И. Иванов"
              maxlength="40" autocomplete="off">
     </label>
-    <button id="btnStart" class="primary">Приступить к работе</button>
+    <button id="btnStart" class="primary">Одиночная работа</button>
+    <div id="networkMenu">
+      <div class="net-heading">Локальная сеть</div>
+      <div id="netActions">
+        <button id="createRoom">Создать сессию</button>
+        <button id="joinRoom">Подключиться</button>
+      </div>
+      <form id="roomForm" class="hidden">
+        <input id="roomCode" type="text" inputmode="numeric" autocomplete="off"
+               aria-label="Шестизначный код сессии" placeholder="Код сессии" maxlength="6">
+        <button class="primary" type="submit">Войти</button>
+        <button type="button" id="cancelJoin">Назад</button>
+      </form>
+      <div id="netMessage" role="status"></div>
+    </div>
+    <div id="invite" class="hidden">
+      <div id="inviteTitle"></div>
+      <div id="inviteLink">
+        <input id="roomLink" type="text" readonly aria-label="Ссылка на карту">
+        <button id="copyLink">Копировать</button>
+      </div>
+      <div id="inviteHint" role="status"></div>
+      <a href="/">Вернуться в меню</a>
+    </div>
   </div>
 </div>
 
@@ -275,6 +321,7 @@
 <script src="js/additional_builtin_symbols.js"></script>
 <script src="js/places.js"></script>
 <script src="js/tour.js"></script>
+<script src="js/shared.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>
