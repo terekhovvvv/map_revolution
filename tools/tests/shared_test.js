@@ -117,8 +117,15 @@ async function main() {
     await until(() => guest("$('netMessage').textContent.includes('не найдена') && !$('btnStart').disabled"), 'Неизвестный код');
     await guest("$('roomCode').value = '" + code + "'; $('roomForm').requestSubmit()");
     await until(() => guest("App.markers.shared && !$('btnStart').disabled"), 'Вход по коду');
-    await guest("$('btnStart').click(); $('btnHelpClose').click(); App.markers.add('text','red',1,2,'Группа')");
+    await solo("$('studentName').value = 'Иванов И.И.'; $('btnStart').click(); $('btnHelpClose').click()");
+    await guest("$('studentName').value = 'Петров П.П.'; $('btnStart').click(); $('btnHelpClose').click(); App.markers.add('text','red',1,2,'Группа')");
     await until(() => solo("App.markers.markers[0]?.label === 'Группа'"), 'Правки участника');
+    await until(() => solo("$('roomMembers').children.length === 2 && $('roomMembers').textContent.includes('Петров П.П.') && $('roomMembers').querySelector('strong')?.parentNode.textContent.includes('Иванов')"), 'Список участников и метка Вы');
+    await until(() => guest("$('roomMembers').textContent.includes('Иванов И.И.')"), 'Список на втором клиенте');
+    await solo.capture('members');
+    await solo("$('roomToggle').click()");
+    if (!await solo("$('roomBody').classList.contains('hidden') && $('roomTitle').textContent.includes('" + code + "')")) throw Error('Сворачивание');
+    await solo("$('roomToggle').click()");
     const invitation = new URL(await solo("$('roomLink').value"));
     if (invitation.searchParams.get('room') !== code) throw Error('Код в ссылке');
     if (process.env.TEST_LAN && invitation.hostname === '127.0.0.1') throw Error('Нет сетевого адреса');
@@ -136,6 +143,8 @@ async function main() {
         !await other("App.markers.markers.length === 1 && App.markers.markers[0].label === 'Отдельно'"))
       throw Error('Нарушена изоляция сессий');
     console.log('✓ Изоляция сессий');
+    await guest("$('roomLeave').click()");
+    await until(() => solo("$('roomMembers').children.length === 1 && !$('roomMembers').textContent.includes('Петров')"), 'Выход участника');
   } finally {
     server.kill();
     browser.kill();

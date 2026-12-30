@@ -58,7 +58,8 @@ partial class BerestaLauncher {
 
     sealed class Room {
         public readonly string Id = Guid.NewGuid().ToString("N");
-        public int Revision, Count;
+        public int Revision, Count, PresenceVersion;
+        public readonly List<string> Members = new List<string>();
         public DateTime LastActive = DateTime.UtcNow;
         public string Snapshot;
         public Room() {
@@ -131,7 +132,18 @@ partial class BerestaLauncher {
         } else if (check) {
             Json(ns, "204 No Content", "");
         } else if (method == "GET") {
-            Subscribe(client, ns, room);
+            string member = null;
+            var target = head.Split(' ')[1].Split('?');
+            if (target.Length == 2 && System.Text.RegularExpressions.Regex.IsMatch(target[1],
+                    @"^member=[a-f0-9]{16}:[A-Za-z0-9%._~!*'()-]{1,480}$")) {
+                member = target[1].Substring(7);
+                lock (room) {
+                    room.Members.Add(member);
+                    room.PresenceVersion++;
+                    Monitor.PulseAll(room);
+                }
+            }
+            Subscribe(client, ns, room, member);
         } else {
             string length;
             int size;
@@ -151,31 +163,37 @@ partial class BerestaLauncher {
 
     // Каждый поток SSE сам отправляет последнюю версию. Медленный клиент
     // не удерживает блокировку комнаты во время записи в сокет.
-    static void Subscribe(TcpClient client, NetworkStream ns, Room room) {
+    static void Subscribe(TcpClient client, NetworkStream ns, Room room, string member) {
         try {
             Send(ns, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n" +
                      "Cache-Control: no-store\r\nConnection: close\r\n\r\n");
-            int revision = -1, count = -1;
+            int revision = -1, version = -1;
             var heartbeat = DateTime.UtcNow;
             for (;;) {
                 if (client.Client.Poll(0, SelectMode.SelectRead)) break;
                 string snapshot;
+                string[] members;
                 lock (room) {
-                    if (revision == room.Revision && count == room.Count && DateTime.UtcNow < heartbeat) {
+                    if (revision == room.Revision && version == room.PresenceVersion && DateTime.UtcNow < heartbeat) {
                         Monitor.Wait(room, 1000);
                         continue;
                     }
                     snapshot = revision == room.Revision ? null : room.Snapshot;
                     revision = room.Revision;
-                    count = room.Count;
+                    version = room.PresenceVersion;
+                    members = room.Members.ToArray();
                 }
                 if (snapshot != null) Send(ns, "event: map\ndata: " + snapshot + "\n\n");
-                Send(ns, "event: presence\ndata: " + count + "\n\n");
+                // В списке только проверенные URL-кодированные строки без кавычек.
+                string list = string.Join(",", members.Select(m => (char)34 + m + (char)34));
+                Send(ns, "event: members\ndata: [" + list + "]\n\n");
+                Send(ns, "event: presence\ndata: " + members.Length + "\n\n");
                 heartbeat = DateTime.UtcNow.AddSeconds(15);
             }
         } finally {
             lock (room) {
                 room.Count--;
+                if (member != null && room.Members.Remove(member)) room.PresenceVersion++;
                 room.LastActive = DateTime.UtcNow;
                 Monitor.PulseAll(room);
             }

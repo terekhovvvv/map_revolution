@@ -118,16 +118,52 @@ function showInvitation(code) {
   $('inviteHint').textContent = local
     ? 'Ссылка работает только на этом компьютере. Проверьте подключение к сети и создайте сессию заново.'
     : 'Передайте ссылку участникам или попросите их открыть ' + address + '/ и ввести код.';
-  $('copyLink').onclick = async () => {
-    link.select();
-    try {
-      if (navigator.clipboard) await navigator.clipboard.writeText(link.value);
-      else if (!document.execCommand('copy')) throw Error();
-      $('copyLink').textContent = 'Скопировано';
-    } catch {
-      $('copyLink').textContent = 'Нажмите Ctrl+C';
+  $('copyLink').onclick = $('roomCopy').onclick = copyInvitation;
+}
+
+async function copyInvitation() {
+  const link = $('roomLink').value;
+  try {
+    if (navigator.clipboard) await navigator.clipboard.writeText(link);
+    else {
+      // На HTTP в локальной сети Clipboard API недоступен.
+      const input = document.createElement('input');
+      input.value = link;
+      input.style.position = 'fixed';
+      document.body.append(input);
+      input.select();
+      try { if (!document.execCommand('copy')) throw Error(); }
+      finally { input.remove(); }
     }
-  };
+    $('copyLink').textContent = 'Скопировано';
+    toast('Ссылка на сессию скопирована');
+  } catch {
+    prompt('Скопируйте ссылку на сессию', link);
+  }
+}
+
+function renderMembers(entries, self) {
+  const list = $('roomMembers');
+  const members = new Map();
+  for (const entry of entries) {
+    const [id, encoded] = entry.split(':');
+    try { members.set(id, decodeURIComponent(encoded)); }
+    catch { /* пропускаем повреждённую запись */ }
+  }
+  $('roomTotal').textContent = members.size + ' в сети';
+  list.replaceChildren();
+  for (const [id, name] of members) {
+    const row = document.createElement('li');
+    row.textContent = name;
+    const hue = parseInt(id.slice(0, 8), 16) % 360;
+    row.style.setProperty('--member-color', 'hsl(' + hue + ' 75% 70%)');
+    if (id === self) {
+      const badge = document.createElement('strong');
+      badge.textContent = 'Вы';
+      row.append(badge);
+    }
+    list.append(row);
+  }
 }
 
 function connectSharedMap(code) {
@@ -148,8 +184,31 @@ function connectSharedMap(code) {
   start.before(menuStatus);
   let count = 0, base, incoming, sending = false, stopped = false;
   let baseline = '';
-  const stream = new EventSource(endpoint);
+  const self = Array.from(crypto.getRandomValues(new Uint8Array(8)),
+    n => n.toString(16).padStart(2, '0')).join('');
+  let stream;
+  $('roomTitle').textContent = code ? 'Сессия ' + code : 'Общая карта';
+  $('roomToggle').onclick = () => {
+    const hidden = $('roomBody').classList.toggle('hidden');
+    $('roomToggle').setAttribute('aria-expanded', String(!hidden));
+  };
+  $('roomLeave').onclick = () => {
+    const dirty = sending || (base && baseline !== JSON.stringify({
+      ...base, markers: store.markers, shapes: store.shapes
+    }));
+    if (dirty && !confirm('Есть неотправленные правки. Покинуть сессию и потерять их?')) return;
+    stopped = true;
+    stream.close();
+    location.replace('/');
+  };
+  start.addEventListener('click', () => {
+    const name = $('studentName').value.trim().replace(/\s+/g, ' ') || 'Гость';
+    $('roomPanel').classList.remove('hidden');
+    stream.close();
+    subscribe(endpoint + '?member=' + self + ':' + encodeURIComponent(name));
+  }, { once: true });
   function report(message) {
+    status.hidden = false;
     status.textContent = menuStatus.textContent = message;
   }
   function stop(message) {
@@ -159,18 +218,10 @@ function connectSharedMap(code) {
     toast(message, 8000);
   }
   function online() {
-    report('● ' + (code || 'Общая карта') + ' · ' + count + ' в сети');
+    status.hidden = true;
+    menuStatus.textContent = count + ' в сети';
   }
   report('Подключение к общей карте…');
-  stream.onerror = () => {
-    if (stream.readyState === EventSource.CLOSED)
-      stop('Сессия недоступна. Проверьте ссылку или создайте новую сессию.');
-    else report('Нет связи · повторное подключение…');
-  };
-  stream.addEventListener('presence', e => {
-    count = Number(e.data);
-    if (base && !sending && !stopped) online();
-  });
   function receive(data) {
     if (base && data.session !== base.session) {
       stop('Сервер перезапущен. Сохраните работу и обновите страницу');
@@ -178,7 +229,33 @@ function connectSharedMap(code) {
     }
     if (!incoming || data.revision > incoming.revision) incoming = data;
   }
-  stream.addEventListener('map', e => receive(JSON.parse(e.data)));
+  function subscribe(url) {
+    stream = new EventSource(url);
+    let lastMembers;
+    stream.addEventListener('members', e => {
+      if (lastMembers === e.data) return;
+      lastMembers = e.data;
+      renderMembers(JSON.parse(e.data), self);
+    });
+    stream.addEventListener('map', e => receive(JSON.parse(e.data)));
+    stream.onerror = () => {
+      lastMembers = undefined;
+      $('roomTotal').textContent = 'Нет связи';
+      $('roomMembers').replaceChildren();
+      if (stream.readyState === EventSource.CLOSED)
+        stop('Сессия недоступна. Проверьте ссылку или создайте новую сессию.');
+      else report('Нет связи · повторное подключение…');
+    };
+    stream.addEventListener('presence', e => {
+      count = Number(e.data);
+      if (!lastMembers) {
+        $('roomTotal').textContent = count + ' в сети';
+        $('roomMembers').textContent = 'Для списка нужен обновлённый сервер.';
+      }
+      if (base && !sending && !stopped) online();
+    });
+  }
+  subscribe(endpoint);
 
   function merge(data) {
     const clean = new MarkerStore(App.cal, App.vp);

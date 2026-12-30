@@ -715,3 +715,25 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55
   #mainMenu #btnStart { padding-block: 10px; }
   #networkMenu, #invite { padding-top: 8px; gap: 8px; }
 }
+
+/* Сессия под полем поиска */
+#roomPanel {
+  top: 88px; right: 16px; width: min(260px, 85vw);
+  padding: 8px; max-height: calc(100vh - 166px); overflow: auto;
+}
+#roomPanel button { width: 100%; }
+#roomToggle {
+  display: flex; align-items: center; gap: 10px;
+  background: transparent; border: 0; color: var(--gold-soft);
+  font-size: 15px; font-variant-numeric: tabular-nums;
+}
+#roomToggle:hover { background: rgba(196,186,130,.12); }
+#roomToggle::after { content: '▴'; }
+#roomToggle[aria-expanded="false"]::after { content: '▾'; }
+#roomTotal { margin-left: auto; font-size: 13px; color: #b6d790; }
+.room-heading { margin: 10px 9px 5px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .14em; }
+#roomMembers { list-style: none; padding: 0; margin: 0 0 8px; max-height: 32vh; overflow-y: auto; }
+#roomMembers li { display: flex; align-items: center; gap: 10px; padding: 6px 9px; font-size: 14px; overflow-wrap: anywhere; }
+#roomMembers li::before { content: ''; flex: 0 0 10px; height: 10px; border-radius: 50%; background: var(--member-color); }
+#roomMembers strong { margin-left: auto; color: var(--gold-soft); font-size: 12px; }
+#roomLeave { margin-top: 6px; }

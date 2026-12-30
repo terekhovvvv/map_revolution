@@ -1858,6 +1858,7 @@ const UI_ZOOMED = ['toolbar', 'searchPanel', 'searchResults', 'markerPanel',
 function applyUiScale() {
   const s = Math.min(1, window.innerWidth / UI_BASE_W);
   App.uiScale = s;
+  $('roomPanel').style.zoom = String(Math.max(0.78, s));
   for (const id of UI_ZOOMED) {
     const el = $(id);
     if (el) el.style.zoom = s === 1 ? '' : String(s);

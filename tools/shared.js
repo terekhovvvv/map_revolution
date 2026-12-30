@@ -36,9 +36,15 @@ function broadcast({ clients }, event, data) {
   }
 }
 
+function presence(room) {
+  const members = [...room.clients].map(c => c.member).filter(Boolean);
+  broadcast(room, 'members', JSON.stringify(members));
+  broadcast(room, 'presence', members.length);
+}
+
 setInterval(() => {
   for (const [code, room] of rooms) {
-    if (room.clients.size) broadcast(room, 'presence', room.clients.size);
+    if (room.clients.size) presence(room);
     else if (code && Date.now() - room.lastActive > 12 * 3600000) rooms.delete(code);
   }
 }, 15000).unref();
@@ -65,14 +71,16 @@ module.exports = function shared(req, res, route) {
   const { clients, session } = room;
   if (req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    const member = req.url.split('?member=')[1];
+    if (/^[a-f0-9]{16}:[A-Za-z0-9%._~!*'()-]{1,480}$/.test(member)) res.member = member;
     clients.add(res);
     res.on('close', () => {
       clients.delete(res);
       room.lastActive = Date.now();
-      broadcast(room, 'presence', clients.size);
+      presence(room);
     });
     res.write('event: map\ndata: ' + room.snapshot + '\n\n');
-    broadcast(room, 'presence', clients.size);
+    presence(room);
     return;
   }
   let size = 0;

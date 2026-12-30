@@ -110,6 +110,17 @@
 </div>
 
 <!-- ═══════════ Строка состояния (низ экрана) ═══════════ -->
+<aside id="roomPanel" class="panel hidden" aria-label="Сетевая сессия">
+  <button id="roomToggle" aria-expanded="true" aria-controls="roomBody">
+    <span id="roomTitle"></span><span id="roomTotal"></span>
+  </button>
+  <div id="roomBody">
+    <div class="room-heading">Участники</div>
+    <ul id="roomMembers" aria-live="polite"></ul>
+    <button id="roomCopy">Скопировать ссылку</button>
+    <button id="roomLeave" class="danger">Покинуть сессию</button>
+  </div>
+</aside>
 <div id="statusbar" class="panel">
   <span id="stCoords">X: — — —  |  Y: — — —</span>
   <span id="stSquare">Квадрат: —</span>
