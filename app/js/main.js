@@ -635,6 +635,7 @@ function renderPageTabs() {
     });
     box.appendChild(tab);
   }
+  if (App.markers.shared) return;
   const add = document.createElement('button');
   add.className = 'ptab-add';
   add.textContent = '+';
@@ -2152,7 +2153,7 @@ function bindMarkerUI() {
   $('btnClearMarkers').addEventListener('click', () => {
     const total = App.markers.markers.length + App.markers.shapes.length;
     if (total === 0) return;
-    if (confirm(`Удалить все знаки и фигуры (${total} шт.)?`)) {
+    if (confirm(`${App.markers.shared ? "На общей карте у всех участников! " : ""}Удалить все знаки и фигуры (${total} шт.)?`)) {
       History.push();
       App.markers.clear();
       hideMarkerPop();
@@ -2629,6 +2630,7 @@ function init() {
   App.cal = new Calibration();
   App.ruler = new Ruler(App.cal, App.vp);
   App.markers = new MarkerStore(App.cal, App.vp);
+  App.markers.shared = location.pathname === "/shared";
 
   // Кнопки панели инструментов
   $('btnPan').addEventListener('click', () => setMode('pan'));
@@ -2766,3 +2768,4 @@ function init() {
 }
 
 init();
+if (App.markers.shared) connectSharedMap();
