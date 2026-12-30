@@ -20,7 +20,7 @@ async function until(test, name) {
 
 async function main() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'beresta-test-'));
-  const server = process.argv.includes('--exe')
+  const server = process.argv.includes('--exe') || process.argv.includes('--core')
     ? require('./start_launcher')(7159, ['ignore', 'pipe', 'inherit'])
     : spawn(process.execPath, ['tools/server.js', '--port', '7159']);
   const browser = spawn(chrome, ['--headless', '--no-first-run', '--disable-background-timer-throttling',
