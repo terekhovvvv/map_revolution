@@ -199,8 +199,25 @@ async function main() {
     // Переход из одиночной карты без перезагрузки, с двумя листами и PNG.
     const host = await tab('/');
     await until(() => host('!!App.bitmap && App.cal.isReady'), 'Готовность одиночной карты');
+    await until(() => host('App.markers.base.markers.length > 0'), 'Загрузка подписи карты');
     await host(`
       $('btnStart').click(); $('btnHelpClose').click();
+      if (activePage().startedOn !== sheetDate()) throw Error('Дата начала карты');
+      activePage().startedOn = '01.02.2020';
+      const linkClick = HTMLAnchorElement.prototype.click;
+      let pngUrl;
+      HTMLAnchorElement.prototype.click = function () { pngUrl = this.href; };
+      try {
+        render();
+        const original = App.canvas.toDataURL();
+        $('btnExportPng').click();
+        if (original !== App.canvas.toDataURL()) throw Error('Дата окончания осталась на карте');
+        render(sheetDate());
+        if (pngUrl === original || pngUrl !== App.canvas.toDataURL()) throw Error('Дата окончания в PNG');
+      } finally {
+        HTMLAnchorElement.prototype.click = linkClick;
+        render();
+      }
       App.markers.add('text','red',25,36,'Лист 1');
       const oldPrompt = window.prompt;
       window.prompt = () => 'Схема';
@@ -231,7 +248,7 @@ async function main() {
     await host("$('shareClose').click()");
     const reader = await tab(projectUrl);
     await until(() => reader(`App.pages.length === 2 && App.activePageId === 2 && activePage().name === 'Схема' &&
-      activePage().kind === 'blank' && App.markers.symbolByKey('sym1')?.img.naturalWidth &&
+      App.pages[0].startedOn === '01.02.2020' && activePage().kind === 'blank' && App.markers.symbolByKey('sym1')?.img.naturalWidth &&
       App.markers.markers[0]?.symbol === 'sym1' && App.markers.shapes[0]?.label === 'Линия' &&
       App.ruler.saved.length === 1 && App.ruler.finished && App.ruler.points.length === 2 &&
       App.pageContent[1].markers[0]?.label === 'Лист 1' && !App.showCityLabels`), 'Страницы, PNG, слои, измерения и фигуры переданы');

@@ -47,8 +47,8 @@ function prepareProject() {
   const meta = {
     activePageId: App.activePageId, symbols,
     hidden: ['chkHideElems', 'chkHideMap', 'chkHideObjects', 'chkHideCities'].filter(id => $(id).checked),
-    pages: pages.map(({ id, name, kind, content }) => ({
-      id, name, kind, content: {
+    pages: pages.map(({ id, name, kind, startedOn, content }) => ({
+      id, name, kind, startedOn, content: {
         measurements: content.measurements || [], rulerPoints: content.rulerPoints || [],
         rulerFinished: content.rulerFinished
       }
@@ -127,7 +127,7 @@ function loadSharedProject(meta) {
     throw Error('Некорректный проект');
   App.markers.symbolsFromJSON(meta.symbols);
   buildSymbolPalette();
-  App.pages = meta.pages.map(p => ({ id: p.id, name: String(p.name), kind: p.kind === 'blank' ? 'blank' : 'map' }));
+  App.pages = meta.pages.map(p => ({ id: p.id, name: String(p.name), startedOn: sheetStart(p), kind: p.kind === 'blank' ? 'blank' : 'map' }));
   App.pageContent = {};
   for (const { id, content } of meta.pages) {
     App.pageContent[id] = {

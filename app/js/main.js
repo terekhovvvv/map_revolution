@@ -47,7 +47,7 @@ const App = {
   _histArmed: { label: true, rot: true }, // одна запись в истории на сеанс правки
 
   // Страницы (вкладки как в draw.io): у каждой своя обстановка
-  pages: [{ id: 1, name: 'Карта', kind: 'map' }], // kind: 'map' | 'blank'
+  pages: [{ id: 1, name: 'Карта', kind: 'map', startedOn: sheetDate() }], // kind: 'map' | 'blank'
   activePageId: 1,
   pageContent: {},             // pageId -> сериализованная обстановка неактивных страниц
   _nextPageId: 2,
@@ -144,7 +144,35 @@ function requestRender() {
   requestAnimationFrame(() => { renderQueued = false; render(); });
 }
 
-function render() {
+function sheetDate(now = new Date()) {
+  return now.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
+}
+
+function sheetStart(page) {
+  return /^\d{2}\.\d{2}\.\d{4}$/.test(page.startedOn) ? page.startedOn : sheetDate();
+}
+
+function drawSheetDates(ctx, endDate) {
+  const store = App.markers;
+  const start = store.base.markers.find(m => m.id === 4);
+  const end = store.base.markers.find(m => m.id === 5);
+  if (!start || !end) return;
+  const a = store.screenPos(start), b = store.screenPos(end);
+  const ma = store.textMetrics(start), mb = store.textMetrics(end);
+  // Общая колонка справа от обеих подписей, без сдвига самих подписей.
+  const size = Math.min(mb.fontPx, Math.abs(b.y - a.y));
+  const x = Math.max(a.x + ma.w / 2, b.x + mb.w / 2) + size * 0.4;
+  ctx.save();
+  ctx.fillStyle = MARKER_COLORS[start.color];
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = MarkerStore._fontCss(start, size);
+  ctx.fillText(activePage().startedOn, x, a.y);
+  if (endDate) ctx.fillText(endDate, x, b.y);
+  ctx.restore();
+}
+
+function render(endDate = '') {
   const { ctx, vp, cal } = App;
   App.updatePointers?.();
   const dpr = vp.dpr;
@@ -188,8 +216,10 @@ function render() {
   if (cal.isReady) {
     drawGridOverlay(ctx);
     // Базовая подложка — под обстановкой; на «чистых листах» не нужна
-    if (activePage().kind !== 'blank')
+    if (activePage().kind !== 'blank') {
       App.markers.render(ctx, null, { showText: App.showBaseText, base: true });
+      if (App.showBaseText) drawSheetDates(ctx, endDate);
+    }
     drawHighlight(ctx);
     const hover = rulerHoverGrid();
     App.ruler.render(ctx, hover);
@@ -578,7 +608,7 @@ function addPage(kind) {
   const page = {
     id: App._nextPageId++,
     name: name.trim() || (kind === 'map' ? 'Карта' : 'Лист'),
-    kind
+    kind, startedOn: sheetDate()
   };
   App.pages.push(page);
   App.pageContent[page.id] = { markers: [], shapes: [], measurements: [], rulerPoints: [], rulerFinished: false };
@@ -680,7 +710,7 @@ function exportPayload() {
     shapes: App.markers.toJSONShapes(),
     measurements: App.ruler.toJSON(),
     pages: App.pages.map(p => ({
-      id: p.id, name: p.name, kind: p.kind,
+      id: p.id, name: p.name, kind: p.kind, startedOn: p.startedOn,
       content: App.pageContent[p.id] ||
         { markers: [], shapes: [], measurements: [], rulerPoints: [], rulerFinished: false }
     })),
@@ -708,6 +738,7 @@ function importPayload(data) {
     App.pages = data.pages.map(p => ({
       id: Number.isFinite(p.id) ? p.id : 0,
       name: String(p.name || 'Страница'),
+      startedOn: sheetStart(p),
       kind: p.kind === 'blank' ? 'blank' : 'map'
     }));
     App.pageContent = {};
@@ -2188,7 +2219,12 @@ function bindMarkerUI() {
   $('btnExportPng').addEventListener('click', () => {
     const a = document.createElement('a');
     const stamp = new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-');
-    a.href = App.canvas.toDataURL('image/png');
+    try {
+      render(sheetDate());
+      a.href = App.canvas.toDataURL('image/png');
+    } finally {
+      render();
+    }
     a.download = `karta_${stamp}.png`;
     a.click();
     toast('Карта экспортирована в PNG');

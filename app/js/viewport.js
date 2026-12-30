@@ -33,6 +33,7 @@ class Viewport {
 
   /** Подгонка канвы под размер окна с учётом devicePixelRatio (чёткость на Retina). */
   resize() {
+    const atFit = this.scale === this.fitScale;
     const atMinimum = this.scale === this.minScale;
     const center = this.screenToImage(this.w / 2, this.h / 2);
     this.dpr = window.devicePixelRatio || 1;
@@ -41,8 +42,9 @@ class Viewport {
     this.canvas.width = Math.max(1, Math.round(this.w * this.dpr));
     this.canvas.height = Math.max(1, Math.round(this.h * this.dpr));
     if (!this.sheet) return;
-    this.minScale = this._fitScale();
-    if (atMinimum || this.scale <= this.minScale) this._showSheet();
+    this._updateScaleLimits();
+    if (atFit) this._showSheet(this.fitScale);
+    else if (atMinimum || this.scale <= this.minScale) this._showSheet();
     else this.centerOnImage(center.x, center.y);
   }
 
@@ -53,21 +55,22 @@ class Viewport {
   /** Вписать всё изображение (iw × ih) в окно с отступом pad. */
   fit(iw, ih, pad = 60) {
     this.sheet = { iw, ih, pad };
-    this.minScale = this._fitScale();
-    this._showSheet();
+    this._updateScaleLimits();
+    this._showSheet(this.fitScale);
   }
 
-  _fitScale() {
+  _updateScaleLimits() {
     const { iw, ih, pad } = this.sheet;
     // В маленьком окне оставляем место для самого листа.
     const margin = Math.min(pad, this.w / 4, this.h / 4);
-    return Math.min(this.maxScale, Math.max(1, this.w - 2 * margin) / iw,
+    this.fitScale = Math.min(this.maxScale, Math.max(1, this.w - 2 * margin) / iw,
       Math.max(1, this.h - 2 * margin) / ih);
+    this.minScale = this.fitScale * 0.9; // ещё 10% за пределами «Вся карта»
   }
 
-  _showSheet() {
+  _showSheet(scale = this.minScale) {
     const { iw, ih } = this.sheet;
-    this.centerOnImage(iw / 2, ih / 2, this.minScale);
+    this.centerOnImage(iw / 2, ih / 2, scale);
   }
 
   /** Масштаб 100% с сохранением текущего центра вида. */
